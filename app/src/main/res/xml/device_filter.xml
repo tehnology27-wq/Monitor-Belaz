@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PEAK PCAN-USB -->
+    <usb-device vendor-id="3186" product-id="12" />
+    <!-- SYS TEC sysWORXX USB-CANmodul (0878:1101 рабочий, 1181 сетевой, остальные G3/G4) -->
+    <usb-device vendor-id="2168" product-id="4353" />
+    <usb-device vendor-id="2168" product-id="4481" />
+    <usb-device vendor-id="2168" product-id="4355" />
+    <usb-device vendor-id="2168" product-id="4356" />
+    <usb-device vendor-id="2168" product-id="4357" />
+    <usb-device vendor-id="2168" product-id="4385" />
+    <usb-device vendor-id="2168" product-id="4386" />
+    <usb-device vendor-id="2168" product-id="4387" />
+    <usb-device vendor-id="2168" product-id="4389" />
+    <usb-device vendor-id="2168" product-id="4420" />
+    <usb-device vendor-id="2168" product-id="4421" />
+    <usb-device vendor-id="2168" product-id="4450" />
+    <!-- gs_usb / candleLight (CANable) -->
+    <usb-device vendor-id="7504" product-id="24687" />
+    <usb-device vendor-id="4617" product-id="8995" />
+    <usb-device vendor-id="7378" product-id="24687" />
+    <!-- CANable slcan (CDC) -->
+    <usb-device vendor-id="44368" product-id="24772" />
+    <!-- STM32 virtual COM port (часто slcan) -->
+    <usb-device vendor-id="1155" product-id="22336" />
+</resources>

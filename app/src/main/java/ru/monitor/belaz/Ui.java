@@ -1,0 +1,1229 @@
+package ru.monitor.belaz;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Виджеты, повторяющие внешний вид компонентов Delphi (VCL) исходной программы.
+ * Все размеры - в "пикселях формы" исходной программы; масштабирует ZoomFrame.
+ */
+final class Ui {
+    private Ui() {}
+
+    static final int WHITE = 0xFFFFFFFF;
+    static final int SHADOW = 0xFFA0A0A0;
+    static final int DARK = 0xFF696969;
+    static final int LIGHT = 0xFFE3E3E3;
+    static final int FACE = 0xFFF0F0F0;
+    static final int BLACK = 0xFF000000;
+
+    // ------------------------------------------------------------ helpers
+
+    static Typeface typeface(String ff, boolean bold, boolean italic) {
+        String f = ff == null ? "" : ff.toLowerCase();
+        Typeface base;
+        if (f.contains("times") || f.contains("palatino") || f.contains("georgia")) {
+            base = Typeface.SERIF;
+        } else if (f.contains("courier") || f.contains("lcd") || f.contains("consol")) {
+            base = Typeface.MONOSPACE;
+        } else {
+            base = Typeface.SANS_SERIF;
+        }
+        int st = (bold ? Typeface.BOLD : 0) | (italic ? Typeface.ITALIC : 0);
+        return Typeface.create(base, st);
+    }
+
+    static Paint newPaint(int color) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        return p;
+    }
+
+    static Paint textPaint(float fs, String ff, boolean bold, boolean italic) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setTextSize(fs);
+        p.setTypeface(typeface(ff, bold, italic));
+        return p;
+    }
+
+    static float lum(int c) {
+        float r = (c >> 16) & 0xFF;
+        float g = (c >> 8) & 0xFF;
+        float b = c & 0xFF;
+        return (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
+    }
+
+    /** Если цвет текста почти сливается с фоном - берём белый/чёрный. */
+    static int readable(int fg, int bg) {
+        if (Math.abs(lum(fg) - lum(bg)) < 0.35f) {
+            return lum(bg) < 0.5f ? WHITE : BLACK;
+        }
+        return fg;
+    }
+
+    /** Рамка 3D: kind 1 - выпуклая, 2 - вдавленная, w - толщина. */
+    static void bevel(Canvas c, Paint p, float l, float t, float r, float b, int kind, int w) {
+        if (kind == 0 || w <= 0) return;
+        int hi = kind == 1 ? WHITE : SHADOW;
+        int lo = kind == 1 ? SHADOW : WHITE;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(lo);
+        c.drawRect(l, b - w, r, b, p);
+        c.drawRect(r - w, t, r, b, p);
+        p.setColor(hi);
+        c.drawRect(l, t, r, t + w, p);
+        c.drawRect(l, t, l + w, b, p);
+    }
+
+    /** Текст (допускает \n) внутри прямоугольника: al 0 - слева, 1 - справа, 2 - по центру; по вертикали - центр. */
+    static void drawText(Canvas c, Paint p, String s, float l, float t, float r, float b, int al) {
+        if (s == null || s.length() == 0) return;
+        String[] lines = s.split("\n", -1);
+        Paint.FontMetrics fm = p.getFontMetrics();
+        float lh = fm.descent - fm.ascent;
+        float total = lh * lines.length;
+        float y = (t + b) / 2f - total / 2f - fm.ascent;
+        for (String ln0 : lines) {
+            String ln = ln0.replace("\r", "");
+            float w = p.measureText(ln);
+            float x;
+            if (al == 1) x = r - w;
+            else if (al == 2) x = (l + r) / 2f - w / 2f;
+            else x = l;
+            c.drawText(ln, x, y, p);
+            y += lh;
+        }
+    }
+
+    // ------------------------------------------------------------ container
+
+    /** Контейнер с абсолютным позиционированием (как у форм Delphi). */
+    static class Abs extends ViewGroup {
+        static class LP extends ViewGroup.LayoutParams {
+            int x;
+            int y;
+
+            LP(int x, int y, int w, int h) {
+                super(w, h);
+                this.x = x;
+                this.y = y;
+            }
+        }
+
+        Abs(Context c) {
+            super(c);
+            setWillNotDraw(false);
+        }
+
+        @Override
+        protected boolean checkLayoutParams(ViewGroup.LayoutParams p) {
+            return p instanceof LP;
+        }
+
+        @Override
+        protected ViewGroup.LayoutParams generateDefaultLayoutParams() {
+            return new LP(0, 0, 10, 10);
+        }
+
+        @Override
+        protected ViewGroup.LayoutParams generateLayoutParams(ViewGroup.LayoutParams p) {
+            return new LP(0, 0, p.width, p.height);
+        }
+
+        @Override
+        protected void onMeasure(int wms, int hms) {
+            for (int i = 0; i < getChildCount(); i++) {
+                View ch = getChildAt(i);
+                ViewGroup.LayoutParams lp = ch.getLayoutParams();
+                ch.measure(MeasureSpec.makeMeasureSpec(Math.max(lp.width, 0), MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(Math.max(lp.height, 0), MeasureSpec.EXACTLY));
+            }
+            setMeasuredDimension(MeasureSpec.getSize(wms), MeasureSpec.getSize(hms));
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            for (int i = 0; i < getChildCount(); i++) {
+                View ch = getChildAt(i);
+                LP lp = (LP) ch.getLayoutParams();
+                ch.layout(lp.x, lp.y, lp.x + lp.width, lp.y + lp.height);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ panel
+
+    static class PanelV extends Abs {
+        int bg = FACE;
+        int bi = 0;
+        int bo = 1;
+        int bw = 1;
+        int fg = BLACK;
+        int al = 2;
+        String text = "";
+        final Paint fill = newPaint(FACE);
+        final Paint edge = newPaint(0);
+        Paint tp = textPaint(11, "MS Sans Serif", false, false);
+
+        PanelV(Context c) {
+            super(c);
+        }
+
+        void setFont(float fs, String ff, boolean bold, boolean italic) {
+            tp = textPaint(fs, ff, bold, italic);
+            invalidate();
+        }
+
+        void setText(String s) {
+            if (s == null) s = "";
+            if (!s.equals(text)) {
+                text = s;
+                invalidate();
+            }
+        }
+
+        void setFg(int c) {
+            if (fg != c) {
+                fg = c;
+                invalidate();
+            }
+        }
+
+        void setBg(int c) {
+            if (bg != c) {
+                bg = c;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            fill.setColor(bg);
+            c.drawRect(0, 0, w, h, fill);
+            float in = 0;
+            if (bo != 0) {
+                bevel(c, edge, 0, 0, w, h, bo, bw);
+                in = bw;
+            }
+            if (bi != 0) {
+                bevel(c, edge, in, in, w - in, h - in, bi, bw);
+                in += bw;
+            }
+            if (text.length() > 0) {
+                tp.setColor(readable(fg, bg));
+                drawText(c, tp, text, in + 2, in, w - in - 2, h - in, al);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ label
+
+    static class LabelV extends View {
+        String text = "";
+        int fg = BLACK;
+        int bg = 0;
+        boolean hasBg = false;
+        int al = 0;
+        final Paint fill = newPaint(0);
+        Paint tp = textPaint(11, "MS Sans Serif", false, false);
+
+        LabelV(Context c) {
+            super(c);
+        }
+
+        void setFont(float fs, String ff, boolean bold, boolean italic) {
+            tp = textPaint(fs, ff, bold, italic);
+        }
+
+        void setText(String s) {
+            if (s == null) s = "";
+            if (!s.equals(text)) {
+                text = s;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            if (hasBg) {
+                fill.setColor(bg);
+                c.drawRect(0, 0, getWidth(), getHeight(), fill);
+            }
+            tp.setColor(hasBg ? readable(fg, bg) : fg);
+            drawText(c, tp, text, 0, 0, getWidth(), getHeight(), al);
+        }
+    }
+
+    static class AngleV extends View {
+        String text = "";
+        int fg = BLACK;
+        int al = 2;
+        Paint tp = textPaint(11, "MS Sans Serif", false, false);
+
+        AngleV(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            tp.setColor(fg);
+            c.save();
+            c.translate(0, getHeight());
+            c.rotate(-90);
+            drawText(c, tp, text, 0, 0, getHeight(), getWidth(), al);
+            c.restore();
+        }
+    }
+
+    // ------------------------------------------------------------ edit
+
+    static class SunkenDrawable extends Drawable {
+        final int bg;
+        final Paint p = newPaint(0);
+
+        SunkenDrawable(int bg) {
+            this.bg = bg;
+        }
+
+        @Override
+        public void draw(Canvas c) {
+            int w = getBounds().width();
+            int h = getBounds().height();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(bg);
+            c.drawRect(0, 0, w, h, p);
+            bevel(c, p, 0, 0, w, h, 2, 1);
+            p.setColor(DARK);
+            c.drawRect(1, 1, w - 1, 2, p);
+            c.drawRect(1, 1, 2, h - 1, p);
+            p.setColor(LIGHT);
+            c.drawRect(1, h - 2, w - 1, h - 1, p);
+            c.drawRect(w - 2, 1, w - 1, h - 1, p);
+        }
+
+        @Override
+        public void setAlpha(int a) {
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter cf) {
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.OPAQUE;
+        }
+    }
+
+    static class EditV extends EditText {
+        EditV(Context c, int bg, int fg, float fs, String ff, boolean bold, boolean italic) {
+            super(c);
+            setBackground(new SunkenDrawable(bg));
+            setPadding(3, 0, 3, 0);
+            setSingleLine(true);
+            setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            setIncludeFontPadding(false);
+            setMinHeight(0);
+            setMinimumHeight(0);
+            setMinWidth(0);
+            setMinimumWidth(0);
+            setTextColor(fg);
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, fs);
+            setTypeface(typeface(ff, bold, italic));
+            setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_DONE);
+        }
+
+        /** Поле только для показа значений. */
+        void makeReadOnly() {
+            setFocusable(false);
+            setFocusableInTouchMode(false);
+            setCursorVisible(false);
+            setLongClickable(false);
+        }
+
+        void put(String s) {
+            if (s == null) s = "";
+            if (!s.contentEquals(getText())) setText(s);
+        }
+    }
+
+    // ------------------------------------------------------------ combo
+
+    interface ComboCb {
+        void changed(ComboV v);
+    }
+
+    static class ComboV extends View {
+        final List<String> items = new ArrayList<String>();
+        String text = "";
+        int bg = WHITE;
+        int fg = BLACK;
+        Paint tp = textPaint(11, "MS Sans Serif", false, false);
+        final Paint p = newPaint(0);
+        ComboCb cb;
+
+        ComboV(Context c) {
+            super(c);
+            setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showList();
+                }
+            });
+        }
+
+        void setItems(List<String> l) {
+            items.clear();
+            items.addAll(l);
+        }
+
+        void setText(String s) {
+            text = s == null ? "" : s;
+            invalidate();
+        }
+
+        String getText() {
+            return text;
+        }
+
+        /** Подпись без номера: "05 nU" -> "nU". */
+        String name() {
+            int i = text.indexOf(' ');
+            return i >= 0 ? text.substring(i + 1).trim() : text.trim();
+        }
+
+        /** Номер в начале подписи: "05 nU" -> 5, иначе -1. */
+        int number() {
+            int i = 0;
+            while (i < text.length() && Character.isDigit(text.charAt(i))) i++;
+            if (i == 0) return -1;
+            try {
+                return Integer.parseInt(text.substring(0, i));
+            } catch (NumberFormatException e) {
+                return -1;
+            }
+        }
+
+        void showList() {
+            if (!isEnabled() || items.isEmpty()) return;
+            final String[] arr = items.toArray(new String[0]);
+            new AlertDialog.Builder(getContext())
+                    .setItems(arr, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface d, int which) {
+                            setText(arr[which]);
+                            if (cb != null) cb.changed(ComboV.this);
+                        }
+                    })
+                    .show();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(bg);
+            c.drawRect(0, 0, w, h, p);
+            bevel(c, p, 0, 0, w, h, 2, 1);
+            p.setColor(DARK);
+            c.drawRect(1, 1, w - 1, 2, p);
+            c.drawRect(1, 1, 2, h - 1, p);
+            float bw = Math.min(17, w / 3f);
+            p.setColor(FACE);
+            c.drawRect(w - bw - 2, 2, w - 2, h - 2, p);
+            bevel(c, p, w - bw - 2, 2, w - 2, h - 2, 1, 2);
+            Path tri = new Path();
+            float cx = w - bw / 2f - 2;
+            float cy = h / 2f;
+            tri.moveTo(cx - 4, cy - 2);
+            tri.lineTo(cx + 4, cy - 2);
+            tri.lineTo(cx, cy + 2);
+            tri.close();
+            p.setColor(BLACK);
+            c.drawPath(tri, p);
+            tp.setColor(fg);
+            drawText(c, tp, text, 4, 0, w - bw - 4, h, 0);
+        }
+    }
+
+    // ------------------------------------------------------------ button
+
+    static class BtnV extends View {
+        String text = "";
+        int bg = FACE;
+        int fg = BLACK;
+        boolean down = false;
+        Paint tp = textPaint(11, "MS Sans Serif", true, false);
+        final Paint p = newPaint(0);
+
+        BtnV(Context c) {
+            super(c);
+        }
+
+        void setFont(float fs, String ff, boolean bold, boolean italic) {
+            tp = textPaint(fs, ff, bold, italic);
+        }
+
+        void setText(String s) {
+            text = s == null ? "" : s;
+            invalidate();
+        }
+
+        void setBg(int c) {
+            if (bg != c) {
+                bg = c;
+                invalidate();
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (!isEnabled()) {
+                return e.getActionMasked() == MotionEvent.ACTION_DOWN && isClickable() ? true : false;
+            }
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    down = true;
+                    invalidate();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    boolean in = e.getX() >= 0 && e.getY() >= 0 && e.getX() <= getWidth() && e.getY() <= getHeight();
+                    if (in != down) {
+                        down = in;
+                        invalidate();
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    boolean fire = down;
+                    down = false;
+                    invalidate();
+                    if (fire) performClick();
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    down = false;
+                    invalidate();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        @Override
+        public boolean performClick() {
+            return super.performClick();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(bg);
+            c.drawRect(0, 0, w, h, p);
+            int k = down ? 2 : 1;
+            bevel(c, p, 0, 0, w, h, k, 1);
+            if (h >= 18) bevel(c, p, 1, 1, w - 1, h - 1, k, 1);
+            tp.setColor(readable(fg, bg));
+            int o = down ? 1 : 0;
+            drawText(c, tp, text, 2 + o, o, w - 2 + o, h + o, 2);
+        }
+    }
+
+    // ------------------------------------------------------------ LED
+
+    static class LedV extends View {
+        boolean on = false;
+        int offColor = 0xFF004000;
+        int onColor = 0xFF00FF00;
+        boolean square = false;
+        final Paint p = newPaint(0);
+
+        LedV(Context c) {
+            super(c);
+        }
+
+        void setOn(boolean v) {
+            if (on != v) {
+                on = v;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth();
+            float h = getHeight();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(on ? onColor : offColor);
+            if (square) {
+                c.drawRect(1, 1, w - 1, h - 1, p);
+            } else {
+                c.drawRoundRect(1, 1, w - 1, h - 1, Math.min(w, h) / 2f, Math.min(w, h) / 2f, p);
+            }
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.5f);
+            p.setColor(0xFF404040);
+            if (square) {
+                c.drawRect(1, 1, w - 1, h - 1, p);
+            } else {
+                c.drawRoundRect(1, 1, w - 1, h - 1, Math.min(w, h) / 2f, Math.min(w, h) / 2f, p);
+            }
+            if (on) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x80FFFFFF);
+                c.drawCircle(w * 0.35f, h * 0.35f, Math.min(w, h) * 0.12f, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+        }
+    }
+
+    // ------------------------------------------------------------ progress
+
+    static class ProgV extends View {
+        int percent = 0;
+        String text = "";
+        int bg = BLACK;
+        int fg = WHITE;
+        Paint tp = textPaint(11, "MS Sans Serif", false, false);
+        final Paint p = newPaint(0);
+
+        ProgV(Context c) {
+            super(c);
+        }
+
+        void set(int pct, String txt) {
+            int v = Math.max(0, Math.min(100, pct));
+            if (v != percent || !txt.equals(text)) {
+                percent = v;
+                text = txt;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(bg);
+            c.drawRect(0, 0, w, h, p);
+            p.setColor(0xFF00C000);
+            c.drawRect(0, 0, w * percent / 100f, h, p);
+            bevel(c, p, 0, 0, w, h, 2, 1);
+            tp.setColor(WHITE);
+            drawText(c, tp, text.length() > 0 ? text : (percent + "%"), 0, 0, w, h, 2);
+        }
+    }
+
+    // ------------------------------------------------------------ slider / spin
+
+    interface SliderCb {
+        void changed(SliderV s, int value);
+    }
+
+    static class SliderV extends View {
+        int min = 0;
+        int max = 100;
+        int inc = 1;
+        int value = 0;
+        SliderCb cb;
+        final Paint p = newPaint(0);
+
+        SliderV(Context c) {
+            super(c);
+        }
+
+        void setValue(int v) {
+            v = Math.max(min, Math.min(max, v));
+            if (v != value) {
+                value = v;
+                invalidate();
+            }
+        }
+
+        private float pad() {
+            return 10f;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (!isEnabled()) return true;
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
+                float h = getHeight() - 2 * pad();
+                float f = 1f - (e.getY() - pad()) / h;
+                f = Math.max(0f, Math.min(1f, f));
+                int v = min + Math.round(f * (max - min));
+                int step = Math.max(1, inc / 10);
+                v = Math.round(v / (float) step) * step;
+                setValue(v);
+                if (cb != null) cb.changed(this, value);
+            }
+            return true;
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(FACE);
+            c.drawRect(0, 0, w, h, p);
+            float cx = w / 2f;
+            p.setColor(0xFF808080);
+            c.drawRect(cx - 2, pad(), cx + 2, h - pad(), p);
+            bevel(c, p, cx - 2, pad(), cx + 2, h - pad(), 2, 1);
+            float f = max == min ? 0 : (value - min) / (float) (max - min);
+            float y = pad() + (1f - f) * (h - 2 * pad());
+            p.setColor(isEnabled() ? 0xFFD4D0C8 : 0xFFC0C0C0);
+            c.drawRect(cx - 12, y - 6, cx + 12, y + 6, p);
+            bevel(c, p, cx - 12, y - 6, cx + 12, y + 6, 1, 1);
+            p.setColor(BLACK);
+            c.drawRect(cx - 8, y - 0.5f, cx + 8, y + 0.5f, p);
+        }
+    }
+
+    interface SpinCb {
+        void step(SpinV s, int dir);
+    }
+
+    static class SpinV extends View {
+        SpinCb cb;
+        final Paint p = newPaint(0);
+
+        SpinV(Context c) {
+            super(c);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (!isEnabled()) return true;
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                int dir = e.getY() < getHeight() / 2f ? 1 : -1;
+                if (cb != null) cb.step(this, dir);
+            }
+            return true;
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(FACE);
+            c.drawRect(0, 0, w, h, p);
+            bevel(c, p, 0, 0, w, h / 2f, 1, 1);
+            bevel(c, p, 0, h / 2f, w, h, 1, 1);
+            p.setColor(isEnabled() ? BLACK : 0xFF808080);
+            Path up = new Path();
+            up.moveTo(w / 2f - 4, h / 4f + 2);
+            up.lineTo(w / 2f + 4, h / 4f + 2);
+            up.lineTo(w / 2f, h / 4f - 2);
+            up.close();
+            c.drawPath(up, p);
+            Path dn = new Path();
+            dn.moveTo(w / 2f - 4, h * 3f / 4f - 2);
+            dn.lineTo(w / 2f + 4, h * 3f / 4f - 2);
+            dn.lineTo(w / 2f, h * 3f / 4f + 2);
+            dn.close();
+            c.drawPath(dn, p);
+        }
+    }
+
+    // ------------------------------------------------------------ tables / lists
+
+    static abstract class ScrollV extends View {
+        float off = 0;
+        float lastY;
+        boolean stick = true;
+
+        ScrollV(Context c) {
+            super(c);
+        }
+
+        abstract int contentHeight();
+
+        float maxOff() {
+            return Math.max(0, contentHeight() - getHeight());
+        }
+
+        void scrollEnd() {
+            off = maxOff();
+            invalidate();
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastY = e.getY();
+                    if (maxOff() > 0 && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    off -= (e.getY() - lastY);
+                    lastY = e.getY();
+                    off = Math.max(0, Math.min(maxOff(), off));
+                    stick = off >= maxOff() - 1;
+                    invalidate();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+    }
+
+    static class GridV extends ScrollV {
+        int[] cols = new int[]{64, 64, 64, 64, 64};
+        String[] heads = new String[0];
+        List<String[]> rows = new ArrayList<String[]>();
+        int rh = 15;
+        int fixedBg = 0xFFD4D0C8;
+        int fg = BLACK;
+        Paint tp = textPaint(11, "MS Sans Serif", true, false);
+        final Paint p = newPaint(0);
+        float hOff = 0;
+        private float lastGX;
+        private float lastGY;
+
+        GridV(Context c) {
+            super(c);
+        }
+
+        void setRows(List<String[]> r) {
+            rows = r;
+            if (stick) off = maxOff();
+            invalidate();
+        }
+
+        /** Ширины столбцов - по самому широкому содержимому каждой колонки (текст без сокращений). */
+        void setRowsAuto(List<String[]> r) {
+            rows = r;
+            int ncol = heads.length;
+            for (String[] row : rows) ncol = Math.max(ncol, row.length);
+            cols = new int[Math.max(1, ncol)];
+            for (int k = 0; k < cols.length; k++) {
+                float mx = 0;
+                if (k < heads.length && heads[k] != null) mx = Math.max(mx, tp.measureText(heads[k]));
+                for (String[] row : rows) {
+                    if (k < row.length && row[k] != null) mx = Math.max(mx, tp.measureText(row[k]));
+                }
+                cols[k] = Math.max(48, (int) Math.ceil(mx) + 10);
+            }
+            hOff = 0;
+            if (stick) off = maxOff();
+            invalidate();
+        }
+
+        int totalColsWidth() {
+            int t = 0;
+            for (int c : cols) t += c;
+            return t;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                lastGX = e.getX();
+                lastGY = e.getY();
+                if (totalColsWidth() > getWidth() && getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                float dx = e.getX() - lastGX;
+                float dy = e.getY() - lastGY;
+                lastGX = e.getX();
+                lastGY = e.getY();
+                if (Math.abs(dx) > Math.abs(dy) && totalColsWidth() > getWidth()) {
+                    hOff -= dx;
+                    float mx = Math.max(0, totalColsWidth() - getWidth());
+                    hOff = Math.max(0, Math.min(mx, hOff));
+                    lastY = e.getY();
+                    invalidate();
+                    return true;
+                }
+            }
+            return super.onTouchEvent(e);
+        }
+
+        @Override
+        int contentHeight() {
+            return (rows.size() + 1) * rh;
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(WHITE);
+            c.drawRect(0, 0, w, h, p);
+            int first = (int) (off / rh);
+            int n = h / rh + 2;
+            tp.setColor(fg);
+            for (int i = 0; i < n; i++) {
+                int ri = first + i - 0;
+                float y = ri * rh - off;
+                if (ri < 0) continue;
+                String[] cells;
+                if (ri == 0) {
+                    cells = heads;
+                } else if (ri - 1 < rows.size()) {
+                    cells = rows.get(ri - 1);
+                } else {
+                    break;
+                }
+                // Пустая таблица растягивается на всю ширину окна; полная - по содержимому,
+                // видимая часть - в пределах окна, остальное - горизонтальной прокруткой (hOff).
+                float stretch = 1f;
+                int totW = totalColsWidth();
+                if (rows.isEmpty() && totW > 0 && totW < w) stretch = (float) w / totW;
+                float x = rows.isEmpty() ? 0 : -hOff;
+                for (int k = 0; k < cols.length; k++) {
+                    float cw2 = cols[k] * stretch;
+                    if (x + cw2 >= 0 && x <= w) {
+                        p.setColor(ri == 0 ? fixedBg : WHITE);
+                        c.drawRect(x, y, x + cw2, y + rh, p);
+                        p.setColor(0xFFC0C0C0);
+                        c.drawRect(x + cw2 - 1, y, x + cw2, y + rh, p);
+                        c.drawRect(x, y + rh - 1, x + cw2, y + rh, p);
+                        if (k < cells.length) {
+                            c.save();
+                            c.clipRect(x, y, x + cw2, y + rh);
+                            drawText(c, tp, cells[k], x + 3, y, x + cw2 - 3, y + rh, 0);
+                            c.restore();
+                        }
+                    }
+                    x += cw2;
+                }
+            }
+            bevel(c, p, 0, 0, w, h, 2, 1);
+        }
+    }
+
+    /**
+     * Столб живых графиков: подписи слева, график справа - чёрная линия, диапазон данных
+     * занимает 75% высоты области графика по центру (шкала адаптивная - по текущим данным).
+     * Вертикальная прокрутка - перетаскиванием.
+     */
+    static class GraphStackV extends ScrollV {
+        String[] labels = new String[0];
+        final List<List<Double>> data = new ArrayList<List<Double>>();
+        int rowH = 52;
+        int labelW = 300;
+        final Paint borderP = newPaint(0xFF909090);
+        final Paint lineP = newPaint(BLACK);
+        final Paint fillP = newPaint(WHITE);
+        Paint tp1 = textPaint(12, "MS Sans Serif", true, false);
+        Paint tp2 = textPaint(11, "MS Sans Serif", false, false);
+
+        GraphStackV(Context c) {
+            super(c);
+            lineP.setStyle(Paint.Style.STROKE);
+            lineP.setStrokeWidth(2f);
+            borderP.setStyle(Paint.Style.STROKE);
+            borderP.setStrokeWidth(1f);
+        }
+
+        void setLabels(String[] l) {
+            labels = l;
+            data.clear();
+            for (int i = 0; i < l.length; i++) data.add(new ArrayList<Double>());
+            invalidate();
+        }
+
+        void push(int ch, double v) {
+            if (ch < 0 || ch >= data.size()) return;
+            synchronized (data) {
+                List<Double> b = data.get(ch);
+                b.add(v);
+                while (b.size() > 300) b.remove(0);
+            }
+            postInvalidate();
+        }
+
+        @Override
+        int contentHeight() {
+            return labels.length * rowH;
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            p_fill(c, w, h);
+            int first = (int) (off / rowH);
+            for (int i = first; i < labels.length; i++) {
+                float y = i * rowH - off;
+                if (y > h) break;
+                if (y + rowH < 0) continue;
+                // подпись: обозначение и наименование (две строки из Шапки)
+                String[] parts = labels[i].split("\n", -1);
+                drawText(c, tp1, parts[0], 4, y + 2, labelW - 4, y + rowH / 2, 0);
+                if (parts.length > 1) drawText(c, tp2, parts[1], 4, y + rowH / 2, labelW - 4, y + rowH - 2, 0);
+                // область графика
+                float gx = labelW + 6;
+                float gw = w - gx - 6;
+                float gt = y + 4;
+                float gh = rowH - 8;
+                fillP.setColor(WHITE);
+                c.drawRect(gx, gt, gx + gw, gt + gh, fillP);
+                borderP.setColor(0xFF909090);
+                c.drawRect(gx, gt, gx + gw, gt + gh, borderP);
+                List<Double> b;
+                synchronized (data) {
+                    if (i >= data.size() || data.get(i).size() < 2) continue;
+                    b = new ArrayList<Double>(data.get(i));
+                }
+                double mn = Double.POSITIVE_INFINITY, mx = Double.NEGATIVE_INFINITY;
+                for (double v : b) {
+                    if (v < mn) mn = v;
+                    if (mx < v) mx = v;
+                }
+                float span = gh * 0.75f;
+                float base = gt + gh - (gh - span) / 2f;
+                Path path = new Path();
+                for (int k = 0; k < b.size(); k++) {
+                    float x = gx + (gw - 1) * k / Math.max(1, b.size() - 1);
+                    double v = b.get(k);
+                    float yy;
+                    if (mx > mn) yy = (float) (base - (v - mn) / (mx - mn) * span);
+                    else yy = gt + gh / 2f;
+                    if (k == 0) path.moveTo(x, yy);
+                    else path.lineTo(x, yy);
+                }
+                lineP.setColor(BLACK);
+                c.drawPath(path, lineP);
+            }
+        }
+
+        private void p_fill(Canvas c, int w, int h) {
+            fillP.setColor(0xFFFFFFE1);
+            c.drawRect(0, 0, w, h, fillP);
+        }
+    }
+
+    interface ListSelCb {
+        void selected(int index);
+    }
+
+    static class ListV extends ScrollV {
+        final List<String> lines = new ArrayList<String>();
+        int rh = 13;
+        int fg = BLACK;
+        int sel = -1;
+        ListSelCb selCb;
+        private float downX;
+        private float downY;
+        Paint tp = textPaint(11, "MS Sans Serif", false, false);
+        final Paint p = newPaint(0);
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                downX = e.getX();
+                downY = e.getY();
+            } else if (a == MotionEvent.ACTION_UP) {
+                float dx = e.getX() - downX;
+                float dy = e.getY() - downY;
+                if (dx * dx + dy * dy < 24 * 24 && selCb != null) {
+                    int row = (int) ((e.getY() + off) / rh);
+                    if (row >= 0 && row < lines.size()) {
+                        sel = row;
+                        invalidate();
+                        selCb.selected(row);
+                        return true;
+                    }
+                }
+            }
+            return super.onTouchEvent(e);
+        }
+
+        ListV(Context c) {
+            super(c);
+        }
+
+        void add(String s) {
+            lines.add(s);
+            while (lines.size() > 300) lines.remove(0);
+            if (stick) off = maxOff();
+            invalidate();
+        }
+
+        void clear() {
+            lines.clear();
+            off = 0;
+            sel = -1;
+            invalidate();
+        }
+
+        @Override
+        int contentHeight() {
+            return lines.size() * rh;
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(WHITE);
+            c.drawRect(0, 0, w, h, p);
+            tp.setColor(fg);
+            int first = (int) (off / rh);
+            for (int i = first; i < lines.size(); i++) {
+                float y = i * rh - off;
+                if (y > h) break;
+                if (i == sel) {
+                    p.setColor(0xFFBDD7EE);
+                    c.drawRect(0, y, w, Math.min(h, y + rh), p);
+                }
+                drawText(c, tp, lines.get(i), 3, y, w - 3, y + rh, 0);
+            }
+            bevel(c, p, 0, 0, w, h, 2, 1);
+        }
+    }
+
+    // ------------------------------------------------------------ misc
+
+    static class ShapeV extends View {
+        int fill = 0xFFC0C0C0;
+        int pen = 0xFF808080;
+        final Paint p = newPaint(0);
+
+        ShapeV(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(fill);
+            c.drawRect(0, 0, getWidth(), getHeight(), p);
+            p.setColor(pen);
+            c.drawRect(0, 0, getWidth(), 1, p);
+            c.drawRect(0, getHeight() - 1, getWidth(), getHeight(), p);
+            c.drawRect(0, 0, 1, getHeight(), p);
+            c.drawRect(getWidth() - 1, 0, getWidth(), getHeight(), p);
+        }
+    }
+
+    static class BevelV extends View {
+        final Paint p = newPaint(SHADOW);
+
+        BevelV(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            p.setColor(SHADOW);
+            c.drawRect(0, getHeight() - 2, getWidth(), getHeight() - 1, p);
+            p.setColor(WHITE);
+            c.drawRect(0, getHeight() - 1, getWidth(), getHeight(), p);
+        }
+    }
+
+    static class GroupV extends Abs {
+        String text = "";
+        int bg = WHITE;
+        int fg = 0xFF000080;
+        Paint tp = textPaint(13, "Times New Roman", true, false);
+        final Paint p = newPaint(0);
+
+        GroupV(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(bg);
+            c.drawRect(0, 0, w, h, p);
+            bevel(c, p, 0, 0, w, h, 1, 2);
+            bevel(c, p, 2, 2, w - 2, h - 2, 2, 1);
+            tp.setColor(fg);
+            drawText(c, tp, text, 6, 4, w - 6, 20, 0);
+        }
+    }
+
+    static class RadioV extends View {
+        String text = "";
+        boolean checked = false;
+        int fg = BLACK;
+        Paint tp = textPaint(11, "MS Sans Serif", false, false);
+        final Paint p = newPaint(0);
+
+        RadioV(Context c) {
+            super(c);
+            setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    select();
+                }
+            });
+        }
+
+        void select() {
+            ViewGroup par = (ViewGroup) getParent();
+            if (par != null) {
+                for (int i = 0; i < par.getChildCount(); i++) {
+                    View s = par.getChildAt(i);
+                    if (s instanceof RadioV && s != this) ((RadioV) s).setChecked(false);
+                }
+            }
+            setChecked(true);
+        }
+
+        void setChecked(boolean v) {
+            if (checked != v) {
+                checked = v;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float cy = getHeight() / 2f;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(WHITE);
+            c.drawCircle(8, cy, 6, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.5f);
+            p.setColor(0xFF606060);
+            c.drawCircle(8, cy, 6, p);
+            p.setStyle(Paint.Style.FILL);
+            if (checked) {
+                p.setColor(BLACK);
+                c.drawCircle(8, cy, 3, p);
+            }
+            tp.setColor(fg);
+            drawText(c, tp, text, 20, 0, getWidth(), getHeight(), 0);
+        }
+    }
+}

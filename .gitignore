@@ -1,0 +1,14 @@
+# Сборка Android/Gradle
+.gradle/
+build/
+app/build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Локальные настройки и артефакты сборки
+local.properties
+*.apk
+*.aab
+*.idsig

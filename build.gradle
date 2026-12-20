@@ -1,0 +1,18 @@
+// Корневой файл сборки (AGP 8.2.2, Gradle 8.5)
+// Адаптировано для Termux: classpath вместо plugins DSL, чтобы не требовался сетевой маркер плагина.
+buildscript {
+    ext {
+        agpVersion = '8.2.2'
+    }
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    dependencies {
+        classpath "com.android.tools.build:gradle:$agpVersion"
+    }
+}
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
+}
