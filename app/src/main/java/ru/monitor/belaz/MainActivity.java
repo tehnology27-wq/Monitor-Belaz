@@ -69,10 +69,10 @@ public class MainActivity extends Activity implements CanLink.Events {
     private static final int DW = 934;
     private static final int DH = 709;
     // Страница КАБИНА выше остальных: исходная панель + полная таблица архива (50 строк) под ней.
+    // Внутри окна она масштабируется до обычной высоты страницы (609 px), поэтому окно и верхний
+    // ряд кнопок на всех страницах имеют одинаковый масштаб и размеры.
     private static final int KAB_EXTRA_H = 488;
-    private static final int DH_KAB = DH + KAB_EXTRA_H;
     private static final int KAB_PAGE_H = 609 + KAB_EXTRA_H;
-    private static final int PANEL_H_KAB = 633 + KAB_EXTRA_H;
     private static final int P_KAB = 0;
     private static final int P_DRIVE = 1;
     private static final int P_COMM = 2;
@@ -375,6 +375,12 @@ public class MainActivity extends Activity implements CanLink.Events {
             panel1.addView(pages[i], new Ui.Abs.LP(px, py, 915 - px, 633 - py));
         }
         pages[P_KAB].getLayoutParams().height = KAB_PAGE_H;
+        float kScale = 609f / KAB_PAGE_H;
+        pages[P_KAB].setPivotX(0f);
+        pages[P_KAB].setPivotY(0f);
+        pages[P_KAB].setScaleX(kScale);
+        pages[P_KAB].setScaleY(kScale);
+        pages[P_KAB].setTranslationX((915f - 906f * kScale) / 2f - 9f);
         pages[P_KAB].requestLayout();
         fixRuntimePanels();
         buildArrPage(panel1);
@@ -893,29 +899,6 @@ public class MainActivity extends Activity implements CanLink.Events {
         refreshArchTable();
     }
 
-    /** Высота окна: для КАБИНА - увеличенная (панель + полная таблица), для остальных страниц - обычная. */
-    private void applyFormHeight(boolean tall) {
-        if (panel1 != null) {
-            int ph = tall ? PANEL_H_KAB : 633;
-            Ui.Abs.LP lp = (Ui.Abs.LP) panel1.getLayoutParams();
-            if (lp != null && lp.height != ph) {
-                lp.height = ph;
-                panel1.setLayoutParams(lp);
-                panel1.requestLayout();
-            }
-        }
-        int sy = tall ? 659 + KAB_EXTRA_H : 659;
-        for (Ui.PanelV st : new Ui.PanelV[]{status1, status2}) {
-            if (st == null) continue;
-            Ui.Abs.LP lp = (Ui.Abs.LP) st.getLayoutParams();
-            if (lp != null && lp.y != sy) {
-                lp.y = sy;
-                st.setLayoutParams(lp);
-                st.requestLayout();
-            }
-        }
-        if (zf != null) zf.setContentSize(DW, tall ? DH_KAB : DH);
-    }
 
     /** Уместить таблицу архива целиком в отведённую область: 51 строка по высоте, столбцы по ширине. */
     private static void configureArchiveGrid(Ui.GridV g, List<String[]> show) {
@@ -1611,7 +1594,6 @@ public class MainActivity extends Activity implements CanLink.Events {
         for (int i = 0; i < 4; i++) pages[i].setVisibility(i == p ? View.VISIBLE : View.GONE);
         head.setText(p == P_KAB ? "КАБИНА" : p == P_DRIVE ? "РАБОТА" : p == P_ARR ? "МАССИВ" : "CAN-СВЯЗЬ");
         if (p == P_COMM) refreshUsbList();
-        applyFormHeight(p == P_KAB);
         if (p == P_KAB) prefillDate();
     }
 
