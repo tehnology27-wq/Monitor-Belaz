@@ -14,6 +14,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
@@ -757,10 +758,14 @@ final class Ui {
     static abstract class ScrollV extends View {
         float off = 0;
         float lastY;
+        float downX, downY;
+        boolean scrolling;
+        final int touchSlop;
         boolean stick = true;
 
         ScrollV(Context c) {
             super(c);
+            touchSlop = ViewConfiguration.get(c).getScaledTouchSlop();
         }
 
         abstract int contentHeight();
@@ -769,8 +774,21 @@ final class Ui {
             return Math.max(0, contentHeight() - getHeight());
         }
 
+        /** Можно ли прокрутить по вертикали в направлении direction (>0 - вниз по содержимому). */
+        boolean canScrollBy(int direction) {
+            if (maxOff() <= 0) return false;
+            return direction > 0 ? off < maxOff() - 0.5f : off > 0.5f;
+        }
+
         void scrollEnd() {
             off = maxOff();
+            invalidate();
+        }
+
+        /** Прокрутить содержимое на dy пикселей (dy > 0 - палец вниз, содержимое вверх). */
+        void scrollByPx(float dy) {
+            off = Math.max(0, Math.min(maxOff(), off - dy));
+            stick = off >= maxOff() - 1;
             invalidate();
         }
 
@@ -779,14 +797,30 @@ final class Ui {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     lastY = e.getY();
-                    if (maxOff() > 0 && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    downX = e.getX();
+                    downY = e.getY();
+                    scrolling = false;
+                    // не перехватываем у родителя сразу: горизонтальный жест (сдвиг формы)
+                    // должен остаться доступным, а вертикальный захватываем после порога
                     return true;
                 case MotionEvent.ACTION_MOVE:
+                    if (!scrolling) {
+                        float dx = e.getX() - downX;
+                        float dy = e.getY() - downY;
+                        if (Math.abs(dy) <= touchSlop || Math.abs(dy) <= Math.abs(dx)) return true;
+                        scrolling = true;
+                        lastY = downY;
+                        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    }
                     off -= (e.getY() - lastY);
                     lastY = e.getY();
                     off = Math.max(0, Math.min(maxOff(), off));
                     stick = off >= maxOff() - 1;
                     invalidate();
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    scrolling = false;
                     return true;
                 default:
                     return true;

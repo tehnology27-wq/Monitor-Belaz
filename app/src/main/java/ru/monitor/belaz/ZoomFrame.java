@@ -137,13 +137,55 @@ final class ZoomFrame extends ViewGroup {
             float dx = e.getX() - downX;
             float dy = e.getY() - downY;
             if (dx * dx + dy * dy > slop * slop) {
-                lx = e.getX();
-                ly = e.getY();
-                havePrev = true;
-                return true;
+                boolean horiz = Math.abs(dx) > Math.abs(dy);
+                boolean canH = cw * s > getWidth() + 0.5f;
+                boolean canV = ch * s > getHeight() + 0.5f;
+                boolean take;
+                if (horiz) {
+                    // горизонтальный сдвиг формы (в т.ч. поверх полей графиков)
+                    take = canH;
+                } else if (canV) {
+                    // вертикальный жест: если под пальцем прокручиваемый список/графики,
+                    // отдаём жест ему; иначе сдвигаем форму
+                    Ui.ScrollV sv = scrollableAt(e.getX(), e.getY());
+                    take = sv == null || !sv.canScrollBy(dy < 0 ? 1 : -1);
+                } else {
+                    take = false;
+                }
+                if (take) {
+                    lx = e.getX();
+                    ly = e.getY();
+                    havePrev = true;
+                    return true;
+                }
             }
         }
         return false;
+    }
+
+    /** Найти прокручиваемый по вертикали элемент под точкой экрана (с учётом масштаба/сдвига формы). */
+    private Ui.ScrollV scrollableAt(float sx, float sy) {
+        float x = (sx - tx) / s;
+        float y = (sy - ty) / s;
+        return findScrollable(content, x, y);
+    }
+
+    private static Ui.ScrollV findScrollable(View v, float x, float y) {
+        if (v.getVisibility() != View.VISIBLE) return null;
+        if (x < 0 || y < 0 || x >= v.getWidth() || y >= v.getHeight()) return null;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) {
+                View ch = g.getChildAt(i);
+                Ui.ScrollV r = findScrollable(ch, x - ch.getLeft(), y - ch.getTop());
+                if (r != null) return r;
+            }
+        }
+        if (v instanceof Ui.ScrollV) {
+            Ui.ScrollV sv = (Ui.ScrollV) v;
+            return sv.maxOff() > 0 ? sv : null;
+        }
+        return null;
     }
 
     @Override

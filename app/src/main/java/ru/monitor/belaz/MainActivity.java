@@ -30,6 +30,7 @@ import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.text.InputType;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.ScrollView;
@@ -533,6 +534,25 @@ public class MainActivity extends Activity implements CanLink.Events {
         graphStack.setLabels(glabels);
         root.addView(graphStack, new Ui.Abs.LP(10, 55, 886, 549));
 
+        // Вертикальный свайп по свободным областям страницы (вне полей графиков и кнопок)
+        // тоже прокручивает список графиков.
+        root.setOnTouchListener(new View.OnTouchListener() {
+            float lastY;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) {
+                    lastY = e.getY();
+                    return true;
+                } else if (a == MotionEvent.ACTION_MOVE) {
+                    if (graphStack != null) graphStack.scrollByPx(e.getY() - lastY);
+                    lastY = e.getY();
+                    return true;
+                }
+                return true;
+            }
+        });
     }
 
     // ------------------------------------------------------------------ Старт/Стоп: графики и запись текущих показаний
