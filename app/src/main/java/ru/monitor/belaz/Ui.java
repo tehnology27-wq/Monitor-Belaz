@@ -926,13 +926,20 @@ final class Ui {
     /**
      * Столб живых графиков: подписи слева, график справа - чёрная линия, диапазон данных
      * занимает 75% высоты области графика по центру (шкала адаптивная - по текущим данным).
-     * Вертикальная прокрутка - перетаскиванием.
+     * Поле графика 176 px (в 4 раза выше прежних 44 px). Подпись: первая строка жирным
+     * (номер и обозначение), остальной текст разбит на 3 строки; ширина колонки подписей
+     * вычисляется по оптимальному разбиению, поэтому все графики начинаются на одной
+     * вертикали и занимают всё освободившееся место. Вертикальная прокрутка - перетаскиванием.
      */
     static class GraphStackV extends ScrollV {
+        static final int GRAPH_H = 176;      // было 44 px, увеличено в 4 раза
+        static final int MAX_DESC_LINES = 3;
         String[] labels = new String[0];
+        String[] titles = new String[0];
+        String[][] descLines = new String[0][];
         final List<List<Double>> data = new ArrayList<List<Double>>();
-        int rowH = 52;
-        int labelW = 300;
+        int rowH = GRAPH_H + 8;              // поле графика + отступы по 4 px
+        int labelW = 140;
         final Paint borderP = newPaint(0xFF909090);
         final Paint lineP = newPaint(BLACK);
         final Paint fillP = newPaint(WHITE);
@@ -949,9 +956,75 @@ final class Ui {
 
         void setLabels(String[] l) {
             labels = l;
+            titles = new String[l.length];
+            descLines = new String[l.length][];
+            float need = 0;
+            for (int i = 0; i < l.length; i++) {
+                String[] parts = l[i].split("\n", -1);
+                titles[i] = parts[0];
+                need = Math.max(need, tp1.measureText(titles[i]));
+                if (parts.length > 1 && parts[1].trim().length() > 0) {
+                    descLines[i] = splitBalanced(tp2, parts[1].trim(), MAX_DESC_LINES);
+                    for (String ln : descLines[i]) need = Math.max(need, tp2.measureText(ln));
+                } else {
+                    descLines[i] = new String[0];
+                }
+            }
+            // 4 px слева + 6 px справа; одна и та же колонка для всех строк - графики выровнены по вертикали
+            labelW = Math.max(60, (int) Math.ceil(need) + 10);
             data.clear();
             for (int i = 0; i < l.length; i++) data.add(new ArrayList<Double>());
             invalidate();
+        }
+
+        /**
+         * Разбивает текст на k = min(maxLines, число слов) строк, минимизируя ширину самой
+         * длинной строки (динамическое программирование по словам).
+         */
+        static String[] splitBalanced(Paint p, String s, int maxLines) {
+            String[] words = s.split("\\s+");
+            int n = words.length;
+            if (n <= 1) return new String[]{s};
+            int k = Math.min(maxLines, n);
+            final float INF = Float.MAX_VALUE / 4f;
+            float[][] width = new float[n][n];
+            for (int i = 0; i < n; i++) {
+                StringBuilder sb = new StringBuilder();
+                for (int j = i; j < n; j++) {
+                    if (j > i) sb.append(' ');
+                    sb.append(words[j]);
+                    width[i][j] = p.measureText(sb.toString());
+                }
+            }
+            float[][] dp = new float[k + 1][n + 1];
+            int[][] cut = new int[k + 1][n + 1];
+            for (int g = 0; g <= k; g++) for (int i = 0; i <= n; i++) dp[g][i] = INF;
+            dp[0][0] = 0;
+            for (int g = 1; g <= k; g++) {
+                for (int i = g; i <= n; i++) {
+                    for (int j = g - 1; j < i; j++) {
+                        if (dp[g - 1][j] >= INF) continue;
+                        float v = Math.max(dp[g - 1][j], width[j][i - 1]);
+                        if (v < dp[g][i]) {
+                            dp[g][i] = v;
+                            cut[g][i] = j;
+                        }
+                    }
+                }
+            }
+            String[] out = new String[k];
+            int end = n;
+            for (int g = k; g >= 1; g--) {
+                int start = cut[g][end];
+                StringBuilder sb = new StringBuilder();
+                for (int w = start; w < end; w++) {
+                    if (w > start) sb.append(' ');
+                    sb.append(words[w]);
+                }
+                out[g - 1] = sb.toString();
+                end = start;
+            }
+            return out;
         }
 
         void push(int ch, double v) {
@@ -975,19 +1048,31 @@ final class Ui {
             int h = getHeight();
             p_fill(c, w, h);
             int first = (int) (off / rowH);
+            float lh1 = tp1.getFontMetrics().descent - tp1.getFontMetrics().ascent;
+            float lh2 = tp2.getFontMetrics().descent - tp2.getFontMetrics().ascent;
             for (int i = first; i < labels.length; i++) {
                 float y = i * rowH - off;
                 if (y > h) break;
                 if (y + rowH < 0) continue;
-                // подпись: обозначение и наименование (две строки из Шапки)
-                String[] parts = labels[i].split("\n", -1);
-                drawText(c, tp1, parts[0], 4, y + 2, labelW - 4, y + rowH / 2, 0);
-                if (parts.length > 1) drawText(c, tp2, parts[1], 4, y + rowH / 2, labelW - 4, y + rowH - 2, 0);
-                // область графика
+                // область графика: одна высота (176 px) и одна левая граница для всех строк
                 float gx = labelW + 6;
                 float gw = w - gx - 6;
+                if (gw < 10) gw = Math.max(10, w - gx - 2);
                 float gt = y + 4;
-                float gh = rowH - 8;
+                float gh = GRAPH_H;
+                // подпись: жирная первая строка остаётся, остальной текст разбит на 3 строки
+                float ty = gt + 4;
+                drawText(c, tp1, titles[i], 4, ty, labelW - 6, ty + lh1, 0);
+                String[] dl = i < descLines.length ? descLines[i] : null;
+                if (dl != null && dl.length > 0) {
+                    StringBuilder sb = new StringBuilder();
+                    for (int k = 0; k < dl.length; k++) {
+                        if (k > 0) sb.append('\n');
+                        sb.append(dl[k]);
+                    }
+                    float dy = ty + lh1 + 3;
+                    drawText(c, tp2, sb.toString(), 4, dy, labelW - 6, dy + lh2 * dl.length, 0);
+                }
                 fillP.setColor(WHITE);
                 c.drawRect(gx, gt, gx + gw, gt + gh, fillP);
                 borderP.setColor(0xFF909090);
