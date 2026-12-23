@@ -21,6 +21,7 @@ import android.widget.EditText;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Виджеты, повторяющие внешний вид компонентов Delphi (VCL) исходной программы.
@@ -968,6 +969,7 @@ final class Ui {
     static class GraphStackV extends ScrollV {
         static final int GRAPH_H = 176;      // было 44 px, увеличено в 4 раза
         static final int MAX_DESC_LINES = 3;
+        static final int MAX_POINTS = 120;   // на экране не больше 120 отчётов (точек) на график
         String[] labels = new String[0];
         String[] titles = new String[0];
         String[][] descLines = new String[0][];
@@ -977,8 +979,15 @@ final class Ui {
         final Paint borderP = newPaint(0xFF909090);
         final Paint lineP = newPaint(BLACK);
         final Paint fillP = newPaint(WHITE);
+        final Paint cursorP = newPaint(0xFF0000FF);
+        final Paint valBoxP = newPaint(0xFF0000FF);
+        final Paint valTp = textPaint(11, "MS Sans Serif", true, false);
         Paint tp1 = textPaint(12, "MS Sans Serif", true, false);
         Paint tp2 = textPaint(11, "MS Sans Serif", false, false);
+        // выбранная вертикальная линия (общая для всех графиков), -1 - не выбрана
+        int selSlot = -1;
+        private float tapDownX, tapDownY;
+        private boolean tapMoved;
 
         GraphStackV(Context c) {
             super(c);
@@ -986,6 +995,10 @@ final class Ui {
             lineP.setStrokeWidth(2f);
             borderP.setStyle(Paint.Style.STROKE);
             borderP.setStrokeWidth(1f);
+            cursorP.setStyle(Paint.Style.STROKE);
+            cursorP.setStrokeWidth(1.5f);
+            valBoxP.setStyle(Paint.Style.FILL);
+            valTp.setColor(0xFFFF8000);
         }
 
         void setLabels(String[] l) {
@@ -1066,7 +1079,7 @@ final class Ui {
             synchronized (data) {
                 List<Double> b = data.get(ch);
                 b.add(v);
-                while (b.size() > 300) b.remove(0);
+                while (b.size() > MAX_POINTS) b.remove(0);
             }
             postInvalidate();
         }
@@ -1077,7 +1090,51 @@ final class Ui {
                 for (List<Double> b : data) b.clear();
             }
             off = 0;
+            selSlot = -1;
             invalidate();
+        }
+
+        private float graphX() {
+            return labelW + 6;
+        }
+
+        private float graphW(int w) {
+            float gx = graphX();
+            float gw = w - gx - 6;
+            if (gw < 10) gw = Math.max(10, w - gx - 2);
+            return gw;
+        }
+
+        /** Нажатие на поле графика (не прокрутка): выбрать точку для вертикальной линии. */
+        private void selectAt(float x, float y) {
+            float gx = graphX();
+            float gw = graphW(getWidth());
+            if (x < gx - 2 || x > gx + gw + 2) return;
+            int row = (int) Math.floor((y + off) / rowH);
+            if (row < 0 || row >= labels.length) return;
+            float localY = y + off - row * rowH;
+            if (localY < 4 || localY > 4 + GRAPH_H) return;
+            float t = (x - gx) / Math.max(1f, gw - 1f);
+            t = Math.max(0f, Math.min(1f, t));
+            selSlot = Math.round(t * (MAX_POINTS - 1));
+            invalidate();
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                tapDownX = e.getX();
+                tapDownY = e.getY();
+                tapMoved = false;
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                float dx = e.getX() - tapDownX;
+                float dy = e.getY() - tapDownY;
+                if (dx * dx + dy * dy > touchSlop * touchSlop) tapMoved = true;
+            }
+            boolean r = super.onTouchEvent(e);
+            if (a == MotionEvent.ACTION_UP && !tapMoved) selectAt(e.getX(), e.getY());
+            return r;
         }
 
         @Override
@@ -1098,9 +1155,8 @@ final class Ui {
                 if (y > h) break;
                 if (y + rowH < 0) continue;
                 // область графика: одна высота (176 px) и одна левая граница для всех строк
-                float gx = labelW + 6;
-                float gw = w - gx - 6;
-                if (gw < 10) gw = Math.max(10, w - gx - 2);
+                float gx = graphX();
+                float gw = graphW(w);
                 float gt = y + 4;
                 float gh = GRAPH_H;
                 // подпись: жирная первая строка остаётся, остальной текст разбит на 3 строки
@@ -1120,30 +1176,49 @@ final class Ui {
                 c.drawRect(gx, gt, gx + gw, gt + gh, fillP);
                 borderP.setColor(0xFF909090);
                 c.drawRect(gx, gt, gx + gw, gt + gh, borderP);
-                List<Double> b;
+                List<Double> b = null;
                 synchronized (data) {
-                    if (i >= data.size() || data.get(i).size() < 2) continue;
-                    b = new ArrayList<Double>(data.get(i));
-                }
-                double mn = Double.POSITIVE_INFINITY, mx = Double.NEGATIVE_INFINITY;
-                for (double v : b) {
-                    if (v < mn) mn = v;
-                    if (mx < v) mx = v;
+                    if (i < data.size()) b = new ArrayList<Double>(data.get(i));
                 }
                 float span = gh * 0.75f;
                 float base = gt + gh - (gh - span) / 2f;
-                Path path = new Path();
-                for (int k = 0; k < b.size(); k++) {
-                    float x = gx + (gw - 1) * k / Math.max(1, b.size() - 1);
-                    double v = b.get(k);
-                    float yy;
-                    if (mx > mn) yy = (float) (base - (v - mn) / (mx - mn) * span);
-                    else yy = gt + gh / 2f;
-                    if (k == 0) path.moveTo(x, yy);
-                    else path.lineTo(x, yy);
+                double mn = Double.POSITIVE_INFINITY, mx = Double.NEGATIVE_INFINITY;
+                if (b != null) {
+                    for (double v : b) {
+                        if (v < mn) mn = v;
+                        if (mx < v) mx = v;
+                    }
                 }
-                lineP.setColor(BLACK);
-                c.drawPath(path, lineP);
+                if (b != null && b.size() >= 2) {
+                    // фиксированная шкала на MAX_POINTS отчётов: старые вытесняются слева
+                    Path path = new Path();
+                    for (int k = 0; k < b.size(); k++) {
+                        float px = gx + (gw - 1) * k / (float) (MAX_POINTS - 1);
+                        double v = b.get(k);
+                        float yy;
+                        if (mx > mn) yy = (float) (base - (v - mn) / (mx - mn) * span);
+                        else yy = gt + gh / 2f;
+                        if (k == 0) path.moveTo(px, yy);
+                        else path.lineTo(px, yy);
+                    }
+                    lineP.setColor(BLACK);
+                    c.drawPath(path, lineP);
+                }
+                if (selSlot >= 0) {
+                    float vx = gx + (gw - 1) * selSlot / (float) (MAX_POINTS - 1);
+                    c.drawLine(vx, gt, vx, gt + gh, cursorP);
+                    String txt = b != null && selSlot < b.size()
+                            ? String.format(Locale.US, "%.2f", b.get(selSlot)) : "\u2014";
+                    float bw = valTp.measureText(txt) + 8;
+                    if (bw < 18) bw = 18;
+                    float bh = 15;
+                    float bx = vx - bw / 2f;
+                    if (bx < gx) bx = gx;
+                    if (bx + bw > gx + gw) bx = gx + gw - bw;
+                    float by = gt + 1;
+                    c.drawRect(bx, by, bx + bw, by + bh, valBoxP);
+                    drawText(c, valTp, txt, bx, by, bx + bw, by + bh, 2);
+                }
             }
         }
 
