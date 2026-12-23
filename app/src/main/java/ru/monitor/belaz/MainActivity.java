@@ -720,9 +720,14 @@ public class MainActivity extends Activity implements CanLink.Events {
 
     private void saveOscillogramExplicit() {
         AppLog.act("Сохранить осциллограмму");
-        if (arr.active(0x0110)) {
+        if (arr.isComplete(0x0110)) {
             arrLog("Сохраняю принятую осциллограмму в XLS в Загрузки/Monitor...");
-            saveOuts(arr.flush(System.currentTimeMillis(), 0, true));
+            saveOuts(arr.flushComplete());
+        } else if (arr.active(0x0110)) {
+            int pct = arr.percent(0x0110);
+            String s = "Осциллограмма принята не полностью (" + pct + "%): неполная пачка не сохраняется";
+            toast(s);
+            arrLog(s);
         } else if (lastSavedOscPath != null) {
             String s = "Осциллограмма уже сохранена: " + lastSavedOscPath;
             toast(s);
@@ -2173,6 +2178,7 @@ public class MainActivity extends Activity implements CanLink.Events {
                 String res = "ОК";
                 try {
                     l.send(c.frame);
+                    arr.onCommandSent(c);
                 } catch (Exception e) {
                     res = "ошибка: " + e.getMessage();
                 }
@@ -2703,6 +2709,7 @@ public class MainActivity extends Activity implements CanLink.Events {
 
     private void startLink(final CanLink l, final boolean bus) {
         tel.clear();
+        arr.resetBursts();
         lastRx = 0;
         connectAt = System.currentTimeMillis();
         link = l;
@@ -2894,6 +2901,8 @@ public class MainActivity extends Activity implements CanLink.Events {
                 List<ArrayCapture.Out> outs = arr.flushComplete();
                 outs.addAll(arr.flush(now, 3000, false));
                 saveOuts(outs);
+                String dropped = arr.takeDropNotes();
+                if (dropped != null) arrLog(dropped);
                 if (arr.archiveVersion() != archShownVersion) {
                     archShownVersion = arr.archiveVersion();
                     archOverrideHeads = null;

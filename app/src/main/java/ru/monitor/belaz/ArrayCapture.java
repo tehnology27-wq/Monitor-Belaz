@@ -10,7 +10,15 @@ import java.util.Locale;
 import java.util.Map;
 
 /** Сбор массивов аварий, осциллограмм и архива аварий из кадров 0081/0082/0110/0120 (порт decode_arrays.py).
- *  Сохранение - только XLS (Download/Monitor): на принятую пачку один файл .xls. */
+ *  Сохранение - только XLS (Download/Monitor): на принятую полную пачку один файл .xls.
+ *
+ *  Протокол (по записям Monitor_NEW):
+ *   0120 - архив аварий: устройство передаёт 399 блоков (ID 1..399, по 8 байт), а не 400;
+ *          3200-байтный буфер таблицы дополняется нулями в последних 8 байтах.
+ *   0110 - осциллограмма: архивная передача - 600 блоков (ID 1..600). «Ввод каналов» (00010004 07..)
+ *          запускает непрерывный поток живых каналов тоже кадрами 0110, но с перезапуском нумерации
+ *          блоков; такой поток и неполные пачки не сохраняются как архив осциллограммы.
+ *   0081/0082 - массивы 1/2: 604 блока (ID 1..604), младшие 16 бит ID - номер блока (0 - служебный). */
 final class ArrayCapture {
     static final int ROWS = 120;
     static final int COLS = 20;
@@ -31,6 +39,7 @@ final class ArrayCapture {
         final int cls;
         final long first;
         long last;
+        int lastLow = -1;
         final Map<Integer, byte[]> frames = new HashMap<Integer, byte[]>();
 
         Burst(int c, long t) {
@@ -51,6 +60,8 @@ final class ArrayCapture {
     private String[] lastArchiveHeads;
     private List<String[]> lastArchiveRows;
     private int archiveVersion = 0;
+    private boolean liveOscSuppressed;
+    private String dropNotes;
 
     // Последние принятые архив аварий (0120) и осциллограмма (0110) - для просмотра и повторного сохранения в Excel
     private byte[] lastArchiveBuf;
@@ -79,21 +90,68 @@ final class ArrayCapture {
         return (cls == 0x0081 || cls == 0x0082 || cls == 0x0110 || cls == 0x0120) && (id & 0xFFFF) != 0;
     }
 
+    /** Сброс незавершённых пачек при смене источника (подключение/воспроизведение). */
+    synchronized void resetBursts() {
+        cur.clear();
+        liveOscSuppressed = false;
+        dropNotes = null;
+    }
+
+    /** Учёт успешно отправленных команд: «Ввод каналов» запускает живой поток 0110, «Ввод запроса» - архивный. */
+    synchronized void onCommandSent(Cmd c) {
+        if (c == null || c.frame == null || c.frame.data == null || c.frame.data.length == 0) return;
+        int id = c.frame.id;
+        int op = c.frame.data[0] & 0xFF;
+        if (id == Cmd.ID_PAR && op == 0x07) {
+            liveOscSuppressed = true;
+            Burst b = cur.get(0x0110);
+            if (b != null && !complete(b)) cur.remove(0x0110);
+        } else if (id == Cmd.ID_SVC && op == 0x07) {
+            liveOscSuppressed = false;
+        }
+    }
+
     synchronized void onFrame(CanFrame f) {
         if (!isArray(f.id)) return;
         int cls = f.id >>> 16;
+        if (cls == 0x0110 && liveOscSuppressed) return;
+        int low = f.id & 0xFFFF;
         Burst b = cur.get(cls);
+        // Номер блока пошёл назад/повторился до завершения пачки: это новый цикл потока
+        // (например, 0110 после «Ввод каналов») либо оборванная передача. Старую пачку не смешиваем.
+        if (b != null && b.lastLow > 0 && low <= b.lastLow) {
+            cur.remove(cls);
+            b = null;
+        }
         if (b == null) {
             b = new Burst(cls, f.t);
             cur.put(cls, b);
         }
         b.last = f.t;
-        b.frames.put(f.id & 0xFFFF, f.data.clone());
+        b.lastLow = low;
+        b.frames.put(low, f.data.clone());
     }
 
-    /** Ожидаемое число кадров в массиве. */
+    /** Ожидаемое число кадров в полной пачке (0120 - 399 блоков, 0081/0082 - 604, 0110 - 600). */
     private static int expected(int cls) {
-        return cls == 0x0120 ? 400 : 600;
+        if (cls == 0x0120) return 399;
+        if (cls == 0x0081 || cls == 0x0082) return 604;
+        return 600;
+    }
+
+    /** Все блоки 1..expected приняты (без пропусков и без склейки разных циклов). */
+    private static boolean complete(Burst b) {
+        int need = expected(b.cls);
+        if (b.frames.size() < need) return false;
+        for (int id = 1; id <= need; id++) {
+            if (!b.frames.containsKey(id)) return false;
+        }
+        return true;
+    }
+
+    synchronized boolean isComplete(int cls) {
+        Burst b = cur.get(cls);
+        return b != null && complete(b);
     }
 
     synchronized int percent(int cls) {
@@ -108,9 +166,7 @@ final class ArrayCapture {
 
     /** Число различных кадров пачки для признания её полной (автосохранение по завершении приёма). */
     private static int expectedFull(int cls) {
-        if (cls == 0x0120) return 400;
-        if (cls == 0x0081 || cls == 0x0082) return 604;
-        return 600;
+        return expected(cls);
     }
 
     synchronized int archiveVersion() {
@@ -149,7 +205,7 @@ final class ArrayCapture {
         List<Out> res = new ArrayList<Out>();
         List<Integer> done = new ArrayList<Integer>();
         for (Map.Entry<Integer, Burst> e : cur.entrySet()) {
-            if (e.getValue().frames.size() >= expectedFull(e.getKey())) {
+            if (complete(e.getValue())) {
                 build(e.getValue(), res);
                 done.add(e.getKey());
             }
@@ -158,19 +214,34 @@ final class ArrayCapture {
         return res;
     }
 
-    /** Завершить пачки, в которых кадров нет дольше gapMs (или все - при force), и вернуть файлы для записи. */
+    /** Завершить пачки, в которых кадров нет дольше gapMs (или все - при force), и вернуть файлы для записи.
+     *  Без force неполные пачки не сохраняются, а отбрасываются (живой поток 0110, обрыв передачи). */
     synchronized List<Out> flush(long now, long gapMs, boolean force) {
         List<Out> res = new ArrayList<Out>();
         List<Integer> done = new ArrayList<Integer>();
         for (Map.Entry<Integer, Burst> e : cur.entrySet()) {
             Burst b = e.getValue();
             if (force || now - b.last > gapMs) {
-                build(b, res);
+                if (force || complete(b)) build(b, res);
+                else noteDrop(b);
                 done.add(e.getKey());
             }
         }
         for (Integer k : done) cur.remove(k);
         return res;
+    }
+
+    private void noteDrop(Burst b) {
+        String s = String.format(Locale.US,
+                "Отброшена неполная пачка %04X (%d из %d кадров): файл не сохранён",
+                b.cls, b.frames.size(), expected(b.cls));
+        dropNotes = dropNotes == null ? s : dropNotes + "\n" + s;
+    }
+
+    synchronized String takeDropNotes() {
+        String s = dropNotes;
+        dropNotes = null;
+        return s;
     }
 
     private static int s16(int v) {
@@ -180,6 +251,7 @@ final class ArrayCapture {
     private void build(Burst b, List<Out> out) {
         serial++;
         if (b.cls == 0x0120) {
+            // 399 блоков по 8 байт = 3192 байта; последние 8 байт 3200-байтного буфера остаются нулевыми.
             byte[] buf = new byte[3200];
             for (Map.Entry<Integer, byte[]> e : b.frames.entrySet()) {
                 int off = (e.getKey() - 1) * 8;
