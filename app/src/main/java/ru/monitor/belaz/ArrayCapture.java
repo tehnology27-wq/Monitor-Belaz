@@ -38,9 +38,9 @@ final class ArrayCapture {
         }
     }
 
-    private static final String[] NAMES = {"G_Period", "Udnew", "Ugen", "Um_", "Iqots", "nU", "Var", "AbsEz", "Iq1z", "Iq1",
+    static final String[] NAMES = {"G_Period", "Udnew", "Ugen", "Um_", "Iqots", "nU", "Var", "AbsEz", "Iq1z", "Iq1",
             "Idz", "Id", "Iza", "Ia1", "Ib1", "UUd_", "UUq_", "Ed", "UUA_", "tUUA"};
-    private static final String[] UNITS = {"об/мин", "В", "В", "", "", "", "", "", "А", "А", "А", "А", "А", "А", "А", "В", "В", "", "В", ""};
+    static final String[] UNITS = {"об/мин", "В", "В", "", "", "", "", "", "А", "А", "А", "А", "А", "А", "А", "В", "В", "", "В", ""};
     private static final double[] DIV = {-1, 4.096, 4.096, 0, 0, 0, 0, 0, 2.8, 2.8, 2.8, 2.8, 2.8, 2.8, 2.8, 6.6667, 6.6667, 0, 6.6667, 0};
 
     private final Map<Integer, Burst> cur = new HashMap<Integer, Burst>();

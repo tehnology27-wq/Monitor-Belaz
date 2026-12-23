@@ -1037,6 +1037,15 @@ final class Ui {
             postInvalidate();
         }
 
+        /** Очистить накопленные кривые (перед новым нажатием «Старт»). */
+        void clear() {
+            synchronized (data) {
+                for (List<Double> b : data) b.clear();
+            }
+            off = 0;
+            invalidate();
+        }
+
         @Override
         int contentHeight() {
             return labels.length * rowH;

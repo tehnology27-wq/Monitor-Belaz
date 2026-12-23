@@ -85,6 +85,14 @@ public class MainActivity extends Activity implements CanLink.Events {
     private Ui.PanelV arrProg1, arrProg2, arrProgOsc, arrProgArch;
     private Ui.ProgV arrBarArch, arrBarOsc;
     private Ui.GraphStackV graphStack;
+    private Ui.BtnV arrStartBtn;
+    // Запись текущих показаний (кнопка Старт/Стоп на МАССИВ): каждые 500 отсчётов - отдельный XLS
+    private static final int CUR_CHUNK = 500;
+    private final Object recLock = new Object();
+    private volatile boolean recOn = false;
+    private final List<Object[]> recRows = new ArrayList<Object[]>();
+    private long recChunkStart = 0;
+    private final Set<String> curFileNames = new HashSet<String>();
 
     // Каналы Шапки.xls (обозначение и наименование - из этого файла, лист «Лист1»)
     private static final String[] ARR_CH_NAMES = {"G_Period", "Udnew", "Ugen", "Um_", "Iqots", "nU", "Var", "AbsEz",
@@ -283,6 +291,18 @@ public class MainActivity extends Activity implements CanLink.Events {
                 l.stop();
             }
         });
+        // при выходе не теряем незаписанные отсчёты
+        if (recOn) {
+            List<Object[]> rest;
+            long chunkT;
+            synchronized (recLock) {
+                recOn = false;
+                rest = new ArrayList<Object[]>(recRows);
+                recRows.clear();
+                chunkT = recChunkStart;
+            }
+            saveCurrentReadingsAsync(rest, chunkT);
+        }
         io.shutdown();
     }
 
@@ -492,6 +512,14 @@ public class MainActivity extends Activity implements CanLink.Events {
                 showArrayFilePicker();
             }
         });
+        // Кнопка Старт/Стоп - ниже кнопки «Открыть массив»
+        arrStartBtn = arrButton(root, "Старт", 718, 140, 178, 40, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (recOn) stopCurrentReadings(); else startCurrentReadings();
+            }
+        });
+        arrStartBtn.setBg(Ui.BLACK);
+        arrStartBtn.fg = 0xFFFFFF00;
         arrBarOsc = new Ui.ProgV(this);
         root.addView(arrBarOsc, new Ui.Abs.LP(198, 146, 510, 28));
 
@@ -504,6 +532,108 @@ public class MainActivity extends Activity implements CanLink.Events {
         graphStack.setLabels(glabels);
         root.addView(graphStack, new Ui.Abs.LP(10, 184, 886, 415));
 
+    }
+
+    // ------------------------------------------------------------------ Старт/Стоп: графики и запись текущих показаний
+
+    private void setStartButton(boolean active) {
+        if (arrStartBtn == null) return;
+        arrStartBtn.setText(active ? "Стоп" : "Старт");
+        arrStartBtn.fg = active ? Ui.WHITE : 0xFFFFFF00;
+        arrStartBtn.setBg(active ? Dash.GREEN : Ui.BLACK);
+        arrStartBtn.invalidate();
+    }
+
+    private void startCurrentReadings() {
+        long now = System.currentTimeMillis();
+        synchronized (recLock) {
+            recOn = true;
+            recRows.clear();
+            recChunkStart = now;
+        }
+        if (graphStack != null) graphStack.clear();
+        setStartButton(true);
+        AppLog.act("МАССИВ: Старт - строятся графики, запись текущих показаний начата");
+        arrLog("Старт: строятся графики, запись текущих показаний (файл каждые " + CUR_CHUNK + " отсчётов)");
+    }
+
+    private void stopCurrentReadings() {
+        List<Object[]> rest;
+        long chunkT;
+        synchronized (recLock) {
+            if (!recOn) return;
+            recOn = false;
+            rest = new ArrayList<Object[]>(recRows);
+            recRows.clear();
+            chunkT = recChunkStart;
+        }
+        setStartButton(false);
+        AppLog.act("МАССИВ: Стоп - запись текущих показаний остановлена, несохранённых отсчётов: " + rest.size());
+        if (!rest.isEmpty()) {
+            arrLog("Стоп: сохраняю оставшиеся " + rest.size() + " отсчётов");
+            saveCurrentReadingsAsync(rest, chunkT);
+        } else {
+            arrLog("Стоп: незаписанных отсчётов нет");
+        }
+    }
+
+    /** Один отсчёт = снимок всех 20 текущих показаний (по циклу кадров левого инвертора, 000x1000). */
+    private void recordCurrent(long t) {
+        List<Object[]> chunk = null;
+        long chunkT = 0;
+        synchronized (recLock) {
+            if (!recOn) return;
+            Object[] row = new Object[CurrentReadings.CHANNELS + 1];
+            row[0] = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date(t));
+            for (int i = 0; i < ARR_CH_SRC.length; i++) {
+                Double v = ARR_CH_SRC[i] == null ? null : tel.value(ARR_CH_SRC[i], Telemetry.LEFT, false);
+                if (v == null) row[i + 1] = "";
+                else row[i + 1] = Math.rint(v.doubleValue() * 1000.0) / 1000.0;
+            }
+            recRows.add(row);
+            if (recRows.size() >= CUR_CHUNK) {
+                chunk = new ArrayList<Object[]>(recRows);
+                recRows.clear();
+                chunkT = recChunkStart;
+                recChunkStart = t;
+            }
+        }
+        if (chunk != null) saveCurrentReadingsAsync(chunk, chunkT);
+    }
+
+    private String currentFileName(long chunkStart) {
+        String base = "Текущие показания - "
+                + new SimpleDateFormat("dd.MM.yyyy - HH-mm-ss", Locale.US).format(new Date(chunkStart));
+        String nm = base + ".xls";
+        int k = 2;
+        while (!curFileNames.add(nm)) nm = base + " (" + (k++) + ").xls";
+        return nm;
+    }
+
+    private void saveCurrentReadingsAsync(final List<Object[]> rows, final long chunkStart) {
+        if (rows == null || rows.isEmpty()) return;
+        final String name;
+        synchronized (recLock) {
+            name = currentFileName(chunkStart);
+        }
+        final int n = rows.size();
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    byte[] data = CurrentReadings.xls(rows);
+                    String p = Files.saveDownload(MainActivity.this, name, data);
+                    AppLog.i("FILE", "сохранение текущих показаний " + name + " (" + n + " отсчётов, "
+                            + data.length + " байт): " + (p == null ? "ОШИБКА" : p));
+                    logMsg(p == null ? "Не удалось сохранить " + name : "Сохранено: " + p);
+                    arrLog(p == null ? "Не удалось сохранить " + name : "Сохранено: " + p);
+                    if (p != null) toast("Сохранено: " + p);
+                } catch (Exception e) {
+                    AppLog.e("FILE", "Ошибка сохранения текущих показаний " + name, e);
+                    logMsg("Ошибка сохранения " + name + ": " + e.getMessage());
+                }
+            }
+        });
     }
 
     // ------------------------------------------------------------------ запрос осциллограммы / архива (общие для КАБИНА и МАССИВ)
@@ -2244,10 +2374,11 @@ public class MainActivity extends Activity implements CanLink.Events {
         rateN++;
     }
 
-    /** Живые значения левого инвертора - в графики страницы МАССИВ (каналы по суффиксу кадра). */
+    /** Живые значения левого инвертора - в графики страницы МАССИВ (каналы по суффиксу кадра).
+     *  Графики строятся и показания записываются только после нажатия «Старт». */
     private void feedGraph(CanFrame f) {
         Ui.GraphStackV g = graphStack;
-        if (g == null) return;
+        if (g == null || !recOn) return;
         if ((f.id & 0xFFFF0000) != Telemetry.LEFT) return;
         int suf = f.id & 0xFFFF;
         for (int i = 0; i < ARR_CH_SRC.length; i++) {
@@ -2255,6 +2386,7 @@ public class MainActivity extends Activity implements CanLink.Events {
             Double v = tel.value(ARR_CH_SRC[i], Telemetry.LEFT, false);
             if (v != null) g.push(i, v.doubleValue());
         }
+        if (suf == 0x1000) recordCurrent(f.t);
     }
 
     @Override
