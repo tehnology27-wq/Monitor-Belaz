@@ -380,7 +380,6 @@ public class MainActivity extends Activity implements CanLink.Events {
         pages[P_KAB].setPivotY(0f);
         pages[P_KAB].setScaleX(kScale);
         pages[P_KAB].setScaleY(kScale);
-        pages[P_KAB].setTranslationX((915f - 906f * kScale) / 2f - 9f);
         pages[P_KAB].requestLayout();
         fixRuntimePanels();
         buildArrPage(panel1);
