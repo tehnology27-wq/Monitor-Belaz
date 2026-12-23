@@ -522,7 +522,7 @@ public class MainActivity extends Activity implements CanLink.Events {
         });
         arrStartBtn.setBg(Ui.BLACK);
         arrStartBtn.fg = 0xFFFFFF00;
-        // Флажок «Фиксация вертикальной линии» - ниже кнопки «Старт», пояснение справа в одну строку
+        // Флажок «Фиксация вертикальной линии» - рядом со строкой состояния (сразу справа от неё)
         arrLockChk = new Ui.CheckV(this);
         arrLockChk.text = "Фиксация вертикальной линии";
         arrLockChk.tp = Ui.textPaint(11, "MS Sans Serif", false, false);
@@ -534,7 +534,7 @@ public class MainActivity extends Activity implements CanLink.Events {
                 AppLog.act("МАССИВ: фиксация вертикальной линии = " + (arrLockChk.checked ? "вкл" : "выкл"));
             }
         });
-        root.addView(arrLockChk, new Ui.Abs.LP(470, 34, 260, 18));
+        root.addView(arrLockChk, new Ui.Abs.LP(232, 34, 260, 18));
         arrBarOsc = new Ui.ProgV(this);
         arrBarOsc.tp = Ui.textPaint(10, "MS Sans Serif", false, false);
         // строка состояния (прогресс-бар) - вдвое короче
