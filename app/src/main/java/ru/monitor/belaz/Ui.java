@@ -986,6 +986,7 @@ final class Ui {
         Paint tp2 = textPaint(11, "MS Sans Serif", false, false);
         // выбранная вертикальная линия (общая для всех графиков), -1 - не выбрана
         int selSlot = -1;
+        boolean lockCursor = false;
         private float tapDownX, tapDownY;
         private boolean tapMoved;
 
@@ -1105,8 +1106,14 @@ final class Ui {
             return gw;
         }
 
+        /** Фиксация вертикальной линии: при включении нажатия на график не сдвигают линию. */
+        void setLockCursor(boolean v) {
+            lockCursor = v;
+        }
+
         /** Нажатие на поле графика (не прокрутка): выбрать точку для вертикальной линии. */
         private void selectAt(float x, float y) {
+            if (lockCursor && selSlot >= 0) return;
             float gx = graphX();
             float gw = graphW(getWidth());
             if (x < gx - 2 || x > gx + gw + 2) return;
@@ -1372,6 +1379,59 @@ final class Ui {
             bevel(c, p, 2, 2, w - 2, h - 2, 2, 1);
             tp.setColor(fg);
             drawText(c, tp, text, 6, 4, w - 6, 20, 0);
+        }
+    }
+
+    /** Переключатель с галочкой (флажок) и пояснением справа в одну строку. */
+    static class CheckV extends View {
+        String text = "";
+        boolean checked = false;
+        int fg = BLACK;
+        Paint tp = textPaint(11, "MS Sans Serif", false, false);
+        final Paint p = newPaint(0);
+
+        CheckV(Context c) {
+            super(c);
+            setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    setChecked(!checked);
+                }
+            });
+        }
+
+        void setChecked(boolean v) {
+            if (checked != v) {
+                checked = v;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float cy = getHeight() / 2f;
+            float bs = 14;
+            float bx = 3;
+            float by = cy - bs / 2f;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(WHITE);
+            c.drawRect(bx, by, bx + bs, by + bs, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.5f);
+            p.setColor(0xFF606060);
+            c.drawRect(bx, by, bx + bs, by + bs, p);
+            if (checked) {
+                p.setColor(BLACK);
+                p.setStrokeWidth(2f);
+                Path ck = new Path();
+                ck.moveTo(bx + 3, cy);
+                ck.lineTo(bx + 6, cy + 3);
+                ck.lineTo(bx + 11, cy - 4);
+                c.drawPath(ck, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            tp.setColor(fg);
+            drawText(c, tp, text, 22, 0, getWidth(), getHeight(), 0);
         }
     }
 

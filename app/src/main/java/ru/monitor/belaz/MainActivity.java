@@ -87,6 +87,7 @@ public class MainActivity extends Activity implements CanLink.Events {
     private Ui.ProgV arrBarArch, arrBarOsc;
     private Ui.GraphStackV graphStack;
     private Ui.BtnV arrStartBtn;
+    private Ui.CheckV arrLockChk;
     // Запись текущих показаний (кнопка Старт/Стоп на МАССИВ): каждые 500 отсчётов - отдельный XLS
     private static final int CUR_CHUNK = 500;
     private final Object recLock = new Object();
@@ -521,9 +522,23 @@ public class MainActivity extends Activity implements CanLink.Events {
         });
         arrStartBtn.setBg(Ui.BLACK);
         arrStartBtn.fg = 0xFFFFFF00;
+        // Флажок «Фиксация вертикальной линии» - ниже кнопки «Старт», пояснение справа в одну строку
+        arrLockChk = new Ui.CheckV(this);
+        arrLockChk.text = "Фиксация вертикальной линии";
+        arrLockChk.tp = Ui.textPaint(11, "MS Sans Serif", false, false);
+        arrLockChk.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                arrLockChk.setChecked(!arrLockChk.checked);
+                if (graphStack != null) graphStack.setLockCursor(arrLockChk.checked);
+                AppLog.act("МАССИВ: фиксация вертикальной линии = " + (arrLockChk.checked ? "вкл" : "выкл"));
+            }
+        });
+        root.addView(arrLockChk, new Ui.Abs.LP(470, 34, 260, 18));
         arrBarOsc = new Ui.ProgV(this);
         arrBarOsc.tp = Ui.textPaint(10, "MS Sans Serif", false, false);
-        root.addView(arrBarOsc, new Ui.Abs.LP(8, 36, 430, 14));
+        // строка состояния (прогресс-бар) - вдвое короче
+        root.addView(arrBarOsc, new Ui.Abs.LP(8, 36, 215, 14));
 
         // Живые графики каналов Шапки - друг под другом, ниже компактной строки состояния
         graphStack = new Ui.GraphStackV(this);
