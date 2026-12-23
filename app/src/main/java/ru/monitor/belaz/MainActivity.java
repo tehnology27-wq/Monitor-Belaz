@@ -455,7 +455,7 @@ public class MainActivity extends Activity implements CanLink.Events {
         Ui.BtnV b = new Ui.BtnV(this);
         b.bg = Ui.BLACK;
         b.fg = 0xFFFFFF00;
-        b.setFont(text.length() > 24 ? 12 : 15, "MS Sans Serif", true, false);
+        b.setFont(text.length() > 16 ? 10 : 12, "MS Sans Serif", true, false);
         b.setText(text);
         b.setOnClickListener(l);
         parent.addView(b, new Ui.Abs.LP(x, y, w, h));
@@ -489,31 +489,31 @@ public class MainActivity extends Activity implements CanLink.Events {
         for (int i = 1; i <= 6; i++) arrNums.add(String.format(Locale.US, "%02d", i));
         arrEditN.setItems(arrNums);
         arrEditN.setText("01");
-        arrEditN.tp = Ui.textPaint(15, "MS Sans Serif", true, false);
+        arrEditN.tp = Ui.textPaint(12, "MS Sans Serif", true, false);
         arrEditN.cb = new Ui.ComboCb() {
             @Override public void changed(Ui.ComboV cv) {
                 AppLog.act("МАССИВ: N осциллограммы = " + cv.getText());
             }
         };
-        root.addView(arrEditN, new Ui.Abs.LP(198, 92, 60, 40));
-        arrButton(root, "Скачать массив", 268, 90, 190, 44, new View.OnClickListener() {
+        // Компактные элементы управления - все в левом верхнем углу страницы
+        root.addView(arrEditN, new Ui.Abs.LP(8, 6, 46, 26));
+        arrButton(root, "Скачать массив", 58, 6, 118, 26, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 int n = parseInt(arrEditN.getText().toString(), 0);
                 requestOscillogram(n, "МАССИВ");
             }
         });
-        arrButton(root, "Сохранить осциллограмму", 468, 90, 240, 44, new View.OnClickListener() {
+        arrButton(root, "Сохранить осциллограмму", 180, 6, 166, 26, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 saveOscillogramExplicit();
             }
         });
-        arrButton(root, "Открыть массив", 718, 90, 178, 44, new View.OnClickListener() {
+        arrButton(root, "Открыть массив", 350, 6, 116, 26, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 showArrayFilePicker();
             }
         });
-        // Кнопка Старт/Стоп - ниже кнопки «Открыть массив»
-        arrStartBtn = arrButton(root, "Старт", 718, 140, 178, 40, new View.OnClickListener() {
+        arrStartBtn = arrButton(root, "Старт", 470, 6, 86, 26, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (recOn) stopCurrentReadings(); else startCurrentReadings();
             }
@@ -521,16 +521,17 @@ public class MainActivity extends Activity implements CanLink.Events {
         arrStartBtn.setBg(Ui.BLACK);
         arrStartBtn.fg = 0xFFFFFF00;
         arrBarOsc = new Ui.ProgV(this);
-        root.addView(arrBarOsc, new Ui.Abs.LP(198, 146, 510, 28));
+        arrBarOsc.tp = Ui.textPaint(10, "MS Sans Serif", false, false);
+        root.addView(arrBarOsc, new Ui.Abs.LP(8, 36, 430, 14));
 
-        // Живые графики каналов Шапки - друг под другом, ниже строки состояния скачивания
+        // Живые графики каналов Шапки - друг под другом, ниже компактной строки состояния
         graphStack = new Ui.GraphStackV(this);
         String[] glabels = new String[ARR_CH_NAMES.length];
         for (int i = 0; i < glabels.length; i++) {
             glabels[i] = String.format(Locale.US, "%02d %s\n%s", i + 1, ARR_CH_NAMES[i], ARR_CH_DESCS[i]);
         }
         graphStack.setLabels(glabels);
-        root.addView(graphStack, new Ui.Abs.LP(10, 184, 886, 415));
+        root.addView(graphStack, new Ui.Abs.LP(10, 55, 886, 549));
 
     }
 
