@@ -115,10 +115,12 @@ public class MainActivity extends Activity implements CanLink.Events {
             "Iq1z", "Iq1", "Idz", "Id", "Iza", "Ia1", "Ib1", "UUd_", "UUq_", null, null, null};
     private static final int[] ARR_CH_SUFFIX = {0x1000, 0x1000, 0x1000, 0, 0, 0x2000, 0, 0x3000,
             0x2000, 0x4000, 0x3000, 0x4000, 0x6000, 0x5000, 0x5000, 0x4000, 0x3000, 0, 0, 0};
-    private Ui.ComboV kabOscCombo;
-    private Ui.ProgV kabBarArch, kabBarOsc;
+    private Ui.ComboV kabOscCombo, kabOscComboT;
+    private Ui.ProgV kabBarArch, kabBarOsc, kabBarArchT, kabBarOscT;
     private Ui.GridV archGrid;
     private Ui.GridV arrArchGrid;
+    private Ui.PanelV kabTableView;
+    private Ui.BtnV kabShowTableBtn;
     private int archShownVersion = -1;
     private String[] archOverrideHeads;
     private List<String[]> archOverrideRows;
@@ -140,6 +142,9 @@ public class MainActivity extends Activity implements CanLink.Events {
     private static final String[] ARCH_HEADS_DEFAULT = {"Номер", "Источник", "N массива аварии",
             "ДД.ММ.ГГ", "ЧЧ.ММ.СС", "Перечень аварий"};
     private static final int ARCH_SHOW_ROWS = 50;
+    // Полная таблица архива на странице КАБИНА: 51 строка (шапка + 50) * 11 px = 561 px, без прокрутки.
+    private static final int KAB_TABLE_W = 897;
+    private static final int KAB_TABLE_H = 561;
     private volatile String lastSavedOscPath;
     private Ui.ListV arrList;
     private Ui.ComboV arrEditN;
@@ -874,15 +879,98 @@ public class MainActivity extends Activity implements CanLink.Events {
         kabText(root, "Во время скачивания массивов экран НЕ ТРОГАТЬ!!!",
                 10, 172, 875, 18, 11, 0xFFFF0000, Ui.FACE, 2);
 
-        // Таблица «Архив аварий» - ниже надписи о скачивании, на всю ширину страницы КАБИНА.
-        // 50 новейших записей скачанного архива; ширина столбцов - по содержимому,
-        // горизонтальная прокрутка - перетаскиванием по таблице.
+        // Кнопка возврата к полной таблице, когда открыта исходная панель КАБИНА.
+        kabShowTableBtn = kabButton(page, "Показать таблицу аварий (50 строк)", 2, 534, 897, 70,
+                new View.OnClickListener() {
+                    @Override public void onClick(View x) {
+                        showKabTableView(true);
+                    }
+                });
+
+        // Полная таблица «Архив аварий»: занимает всю страницу КАБИНА, 50 строк и все столбцы
+        // видны сразу, без вертикальной и горизонтальной прокрутки.
+        kabTableView = new Ui.PanelV(this);
+        kabTableView.bg = Ui.FACE;
+        kabTableView.bo = 1;
+        kabTableView.bw = 1;
+        kabTableView.bi = 0;
+        kabTableView.setClickable(true);
+        page.addView(kabTableView, new Ui.Abs.LP(0, 0, 906, 609));
+
+        kabButton(kabTableView, "Скачать архив аварий", 4, 3, 150, 22, new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                requestArchive("КАБИНА");
+            }
+        });
+        kabButton(kabTableView, "Открыть архив аварий", 158, 3, 150, 22, new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                openArchiveTable("КАБИНА");
+            }
+        });
+        kabOscComboT = new Ui.ComboV(this);
+        java.util.List<String> numsT = new ArrayList<String>();
+        for (int i = 1; i <= 6; i++) numsT.add(String.format(Locale.US, "%02d", i));
+        kabOscComboT.setItems(numsT);
+        kabOscComboT.setText("01");
+        kabOscComboT.tp = Ui.textPaint(11, "MS Sans Serif", true, false);
+        kabTableView.addView(kabOscComboT, new Ui.Abs.LP(312, 3, 46, 22));
+        kabButton(kabTableView, "Ввод запроса", 362, 3, 108, 22, new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                requestOscillogram(parseInt(kabOscComboT.getText(), 0), "КАБИНА");
+            }
+        });
+        kabButton(kabTableView, "Сохранить осциллограмму", 474, 3, 156, 22, new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                saveOscillogramExplicit();
+            }
+        });
+        kabText(kabTableView, "Архив аварий (50 строк)", 632, 3, 124, 22, 9, Ui.BLACK, Ui.FACE, 0);
+        kabButton(kabTableView, "Панель кабины", 760, 3, 138, 22, new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                showKabTableView(false);
+            }
+        });
+
+        kabBarArchT = new Ui.ProgV(this);
+        kabBarArchT.tp = Ui.textPaint(10, "MS Sans Serif", false, false);
+        kabTableView.addView(kabBarArchT, new Ui.Abs.LP(4, 28, 330, 15));
+        kabBarOscT = new Ui.ProgV(this);
+        kabBarOscT.tp = Ui.textPaint(10, "MS Sans Serif", false, false);
+        kabTableView.addView(kabBarOscT, new Ui.Abs.LP(338, 28, 330, 15));
+        kabText(kabTableView, "Во время скачивания экран НЕ ТРОГАТЬ!", 672, 28, 228, 15,
+                9, 0xFFFF0000, Ui.FACE, 2);
+
         archGrid = new Ui.GridV(this);
-        archGrid.rh = 15;
-        archGrid.tp = Ui.textPaint(12, "MS Sans Serif", false, false);
         archGrid.heads = ARCH_HEADS_DEFAULT;
-        page.addView(archGrid, new Ui.Abs.LP(2, 532, 897, 75));
+        kabTableView.addView(archGrid, new Ui.Abs.LP(4, 46, KAB_TABLE_W, KAB_TABLE_H));
         refreshArchTable();
+        showKabTableView(true);
+    }
+
+    /** Переключение страницы КАБИНА: полная таблица архива (по умолчанию) или исходная панель. */
+    private void showKabTableView(boolean show) {
+        if (kabTableView != null) kabTableView.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (kabShowTableBtn != null) kabShowTableBtn.setVisibility(show ? View.GONE : View.VISIBLE);
+        if (show) refreshArchTable();
+    }
+
+    /** Уместить таблицу архива целиком в отведённую область: 51 строка по высоте, столбцы по ширине. */
+    private static void configureArchiveGrid(Ui.GridV g, List<String[]> show) {
+        g.stick = false;
+        g.heads = ARCH_HEADS_DEFAULT;
+        g.rh = KAB_TABLE_H / (ARCH_SHOW_ROWS + 1);
+        float fs = 8.0f;
+        while (true) {
+            g.tp = Ui.textPaint(fs, "MS Sans Serif", false, false);
+            g.setRowsAuto(show);
+            if (g.totalColsWidth() <= KAB_TABLE_W || fs <= 5.0f) break;
+            fs -= 0.25f;
+        }
+        int extra = KAB_TABLE_W - g.totalColsWidth();
+        if (extra > 0 && g.cols.length > 0) g.cols[g.cols.length - 1] += extra;
+        g.off = 0;
+        g.hOff = 0;
+        g.invalidate();
     }
 
     /** Показать в таблицах архива (КАБИНА и МАССИВ) 50 строк: данные последнего/открытого архива, остальные - пустые. */
@@ -890,13 +978,13 @@ public class MainActivity extends Activity implements CanLink.Events {
         String[] srcHeads = archOverrideHeads != null ? archOverrideHeads : arr.lastArchiveHeads();
         List<String[]> srcRows = archOverrideHeads != null ? archOverrideRows : arr.lastArchiveRows();
         List<String[]> show = buildArchiveShowRows(srcHeads, srcRows);
-        for (Ui.GridV g : new Ui.GridV[]{archGrid, arrArchGrid}) {
-            if (g == null) continue;
-            g.stick = false;
-            g.heads = ARCH_HEADS_DEFAULT;
-            g.setRowsAuto(show);
-            g.off = 0;
-            g.invalidate();
+        if (archGrid != null) configureArchiveGrid(archGrid, show);
+        if (arrArchGrid != null) {
+            arrArchGrid.stick = false;
+            arrArchGrid.heads = ARCH_HEADS_DEFAULT;
+            arrArchGrid.setRowsAuto(show);
+            arrArchGrid.off = 0;
+            arrArchGrid.invalidate();
         }
     }
 
@@ -1560,7 +1648,10 @@ public class MainActivity extends Activity implements CanLink.Events {
         for (int i = 0; i < 4; i++) pages[i].setVisibility(i == p ? View.VISIBLE : View.GONE);
         head.setText(p == P_KAB ? "КАБИНА" : p == P_DRIVE ? "РАБОТА" : p == P_ARR ? "МАССИВ" : "CAN-СВЯЗЬ");
         if (p == P_COMM) refreshUsbList();
-        if (p == P_KAB) prefillDate();
+        if (p == P_KAB) {
+            prefillDate();
+            showKabTableView(true);
+        }
     }
 
     // ------------------------------------------------------------------ вспомогательные
@@ -2843,6 +2934,8 @@ public class MainActivity extends Activity implements CanLink.Events {
                 if (arrBarOsc != null) arrBarOsc.set(arr.percent(0x0110), "");
                 if (kabBarArch != null) kabBarArch.set(arr.percent(0x0120), "");
                 if (kabBarOsc != null) kabBarOsc.set(arr.percent(0x0110), "");
+                if (kabBarArchT != null) kabBarArchT.set(arr.percent(0x0120), "");
+                if (kabBarOscT != null) kabBarOscT.set(arr.percent(0x0110), "");
                 clockP.setText(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(now)));
                 dateP.setText(new SimpleDateFormat("dd.MM.yyyy", Locale.US).format(new Date(now)));
                 CanLink l = link;
