@@ -10,8 +10,8 @@ import android.view.ViewGroup;
 /** Показывает форму фиксированного размера с масштабом и прокруткой (щипок двумя пальцами, перетаскивание). */
 final class ZoomFrame extends ViewGroup {
     private final View content;
-    private final int cw;
-    private final int ch;
+    private int cw;
+    private int ch;
     private float s = 1f;
     private float tx = 0f;
     private float ty = 0f;
@@ -52,6 +52,22 @@ final class ZoomFrame extends ViewGroup {
 
     private boolean portrait = false;
     private boolean hasOrient = false;
+
+    /** Сменить размер содержимого (например, более высокое окно КАБИНА) и заново вписать в экран. */
+    void setContentSize(int w, int h) {
+        if (cw == w && ch == h) return;
+        cw = w;
+        ch = h;
+        ViewGroup.LayoutParams lp = content.getLayoutParams();
+        if (lp != null) {
+            lp.width = w;
+            lp.height = h;
+            content.setLayoutParams(lp);
+        }
+        fitted = false;
+        requestLayout();
+        invalidate();
+    }
 
     void fit() {
         if (getWidth() <= 0) return;
