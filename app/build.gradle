@@ -8,8 +8,8 @@ android {
         applicationId 'ru.monitor.belaz'
         minSdk 21
         targetSdk 33
-        versionCode 34
-        versionName '1.33'
+        versionCode 35
+        versionName '1.34'
     }
 
     buildTypes {

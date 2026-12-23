@@ -712,6 +712,7 @@ public class MainActivity extends Activity implements CanLink.Events {
             toast("Номер осциллограммы должен быть от 1 до 6");
             return;
         }
+        arr.setOscillogramNumber(n);
         send(Cmd.oscillogram(n));
         arrLog("Запрос осциллограммы N" + n + " отправлен. Приём осциллограммы идёт ~30 с, экран не трогать. "
                 + "Результат будет сохранён в XLS в Загрузки/Monitor.");
@@ -787,7 +788,7 @@ public class MainActivity extends Activity implements CanLink.Events {
         }
         AppLog.act("Просмотр и сохранение архива аварий в Excel");
         final byte[] xls = ArrayCapture.archiveXls(buf);
-        final String name = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + "_0120_archive.xls";
+        final String name = ArrayCapture.alarmArchiveName(System.currentTimeMillis());
         io.execute(new Runnable() {
             @Override public void run() {
                 String p = Files.saveDownload(MainActivity.this, name, xls);
@@ -1083,7 +1084,7 @@ public class MainActivity extends Activity implements CanLink.Events {
         if (files.isEmpty()) {
             new AlertDialog.Builder(this)
                     .setTitle("Файлы архива не найдены")
-                    .setMessage("В папке Download/Monitor нет файлов архива аварий (*_0120_*_archive.xls).\n"
+                    .setMessage("В папке Download/Monitor нет файлов архива аварий («Архив аварий - ...xls»).\n"
                             + "Скачайте архив кнопкой «Скачать архив аварий» - он сохранится автоматически "
                             + "и появится здесь, или выберите файл через проводник.")
                     .setNeutralButton("Выбрать через проводник…", new DialogInterface.OnClickListener() {
@@ -1196,7 +1197,8 @@ public class MainActivity extends Activity implements CanLink.Events {
         List<ArchFile> arch = new ArrayList<ArchFile>();
         for (ArchFile f : all) {
             String low = f.name.toLowerCase(Locale.US);
-            if (f.name.contains("_0120_") || low.contains("_archive") || low.contains("архив")
+            if (f.name.contains("_0120_") || low.contains("_archive")
+                    || (low.contains("архив") && !low.contains("архив массива"))
                     || isCsvArchiveName(f.name)) arch.add(f);
         }
         return arch.isEmpty() ? all : arch;
@@ -1268,7 +1270,9 @@ public class MainActivity extends Activity implements CanLink.Events {
         List<ArchFile> all = listMonitorFiles();
         List<ArchFile> arr = new ArrayList<ArchFile>();
         for (ArchFile f : all) {
-            if (f.name.contains("_0110_") || f.name.contains("_0081_") || f.name.contains("_0082_")) arr.add(f);
+            String low = f.name.toLowerCase(Locale.US);
+            if (f.name.contains("_0110_") || f.name.contains("_0081_") || f.name.contains("_0082_")
+                    || low.contains("архив массива")) arr.add(f);
         }
         return arr.isEmpty() ? all : arr;
     }
@@ -1280,7 +1284,7 @@ public class MainActivity extends Activity implements CanLink.Events {
         if (files.isEmpty()) {
             new AlertDialog.Builder(this)
                     .setTitle("Файлы массивов не найдены")
-                    .setMessage("В папке Download/Monitor нет файлов массивов (*_0110_*, *_0081_*, *_0082_*).\n"
+                    .setMessage("В папке Download/Monitor нет файлов массивов («Архив массива - Массив ...xls»).\n"
                             + "Скачайте массив кнопкой «Скачать массив» - он сохранится автоматически "
                             + "и появится здесь, или выберите файл через проводник.")
                     .setNeutralButton("Выбрать через проводник…", new DialogInterface.OnClickListener() {
@@ -2914,7 +2918,7 @@ public class MainActivity extends Activity implements CanLink.Events {
             public void run() {
                 for (ArrayCapture.Out o : outs) {
                     String p = Files.saveDownload(MainActivity.this, o.name, o.data);
-                    if (p != null && o.name.contains("_0110_")) lastSavedOscPath = p;
+                    if (p != null && o.cls == 0x0110) lastSavedOscPath = p;
                     AppLog.i("FILE", "сохранение " + o.name + " (" + o.data.length + " байт): " + (p == null ? "ОШИБКА" : p));
                     logMsg(p == null ? "Не удалось сохранить " + o.name : "Сохранено: " + p);
                     arrLog(p == null ? "Не удалось сохранить " + o.name : "Сохранено: " + p);

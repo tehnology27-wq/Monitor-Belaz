@@ -18,10 +18,12 @@ final class ArrayCapture {
     static final class Out {
         final String name;
         final byte[] data;
+        final int cls;
 
-        Out(String n, byte[] d) {
+        Out(String n, byte[] d, int c) {
             name = n;
             data = d;
+            cls = c;
         }
     }
 
@@ -45,6 +47,7 @@ final class ArrayCapture {
 
     private final Map<Integer, Burst> cur = new HashMap<Integer, Burst>();
     private int serial = 0;
+    private int requestedOscN = 0;
     private String[] lastArchiveHeads;
     private List<String[]> lastArchiveRows;
     private int archiveVersion = 0;
@@ -114,6 +117,25 @@ final class ArrayCapture {
         return archiveVersion;
     }
 
+    /** Номер осциллограммы (1..6), выбранный в «Ввод запроса» / «Скачать массив». */
+    synchronized void setOscillogramNumber(int n) {
+        requestedOscN = n;
+    }
+
+    private static String fileStamp(long t) {
+        return new SimpleDateFormat("dd-MM-yyyy HH-mm-ss", Locale.US).format(new Date(t));
+    }
+
+    /** Имя файла архива аварий: «Архив аварий - ДД-ММ-ГГГГ ЧЧ-ММ-СС.xls». */
+    static String alarmArchiveName(long t) {
+        return "Архив аварий - " + fileStamp(t) + ".xls";
+    }
+
+    /** Имя файла архива массива: «Архив массива - Массив N ДД-ММ-ГГГГ ЧЧ-ММ-СС.xls». */
+    static String arrayArchiveName(int n, long t) {
+        return "Архив массива - Массив " + n + " " + fileStamp(t) + ".xls";
+    }
+
     synchronized String[] lastArchiveHeads() {
         return lastArchiveHeads;
     }
@@ -157,8 +179,6 @@ final class ArrayCapture {
 
     private void build(Burst b, List<Out> out) {
         serial++;
-        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date(b.first));
-        String name = String.format(Locale.US, "%s_%04X_%d", stamp, b.cls, serial);
         if (b.cls == 0x0120) {
             byte[] buf = new byte[3200];
             for (Map.Entry<Integer, byte[]> e : b.frames.entrySet()) {
@@ -166,7 +186,8 @@ final class ArrayCapture {
                 if (off >= 0 && off <= 3192) System.arraycopy(e.getValue(), 0, buf, off, 8);
             }
             lastArchiveBuf = buf.clone();
-            lastArchiveBase = name;
+            String archName = alarmArchiveName(b.first);
+            lastArchiveBase = archName.substring(0, archName.length() - 4);
             java.util.List<Object[]> arows = archiveRows(buf);
             if (!arows.isEmpty()) {
                 lastArchiveHeads = toStrings(arows.get(0));
@@ -174,7 +195,7 @@ final class ArrayCapture {
                 for (int ri = 1; ri < arows.size(); ri++) lastArchiveRows.add(toStrings(arows.get(ri)));
                 archiveVersion++;
             }
-            out.add(new Out(name + "_archive.xls", archiveXls(buf)));
+            out.add(new Out(archName, archiveXls(buf), b.cls));
             return;
         }
         Map<Integer, Integer> w = new HashMap<Integer, Integer>();
@@ -203,12 +224,17 @@ final class ArrayCapture {
                 m[r][c] = x == null ? 0 : x;
             }
         }
+        int arrNum;
+        if (b.cls == 0x0081) arrNum = 1;
+        else if (b.cls == 0x0082) arrNum = 2;
+        else arrNum = requestedOscN > 0 ? requestedOscN : 1;
+        String arrName = arrayArchiveName(arrNum, b.first);
         if (b.cls == 0x0110) {
             lastOscMatrix = new int[ROWS][COLS];
             for (int r = 0; r < ROWS; r++) System.arraycopy(m[r], 0, lastOscMatrix[r], 0, COLS);
-            lastOscBase = name;
+            lastOscBase = arrName.substring(0, arrName.length() - 4);
         }
-        out.add(new Out(name + ".xls", arrayXls(m)));
+        out.add(new Out(arrName, arrayXls(m), b.cls));
     }
 
     /** Массив 120x20 в XLS: лист «Массив» (сырые слова) и «Именованный» (имена, единицы, значения в единицах). */
