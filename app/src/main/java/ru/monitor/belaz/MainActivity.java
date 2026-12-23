@@ -136,8 +136,10 @@ public class MainActivity extends Activity implements CanLink.Events {
             size = s;
         }
     }
+    // Заголовки таблицы «Архив аварий» - как в файле оригинала Лист1.xlsx (лист Customers)
     private static final String[] ARCH_HEADS_DEFAULT = {"Номер", "Источник", "N массива аварии",
-            "ДД.ММ.ГГ", "ЧЧ.ММ.СС", "FaultCode1", "FaultCode2", "FaultCode3", "FaultCode4", "FaultCode5"};
+            "ДД.ММ.ГГ", "ЧЧ.ММ.СС", "Перечень аварий"};
+    private static final int ARCH_SHOW_ROWS = 50;
     private volatile String lastSavedOscPath;
     private Ui.ListV arrList;
     private Ui.ComboV arrEditN;
@@ -883,20 +885,162 @@ public class MainActivity extends Activity implements CanLink.Events {
         refreshArchTable();
     }
 
-    /** Показать в таблицах архива (КАБИНА и МАССИВ) 50 новейших записей последнего принятого архива. */
+    /** Показать в таблицах архива (КАБИНА и МАССИВ) 50 строк: данные последнего/открытого архива, остальные - пустые. */
     private void refreshArchTable() {
-        String[] heads = archOverrideHeads != null ? archOverrideHeads : arr.lastArchiveHeads();
-        List<String[]> rows = archOverrideHeads != null ? archOverrideRows : arr.lastArchiveRows();
-        List<String[]> show = new ArrayList<String[]>();
-        if (rows != null) {
-            int n = Math.min(50, rows.size());
-            for (int i = 0; i < n; i++) show.add(rows.get(i));
-        }
+        String[] srcHeads = archOverrideHeads != null ? archOverrideHeads : arr.lastArchiveHeads();
+        List<String[]> srcRows = archOverrideHeads != null ? archOverrideRows : arr.lastArchiveRows();
+        List<String[]> show = buildArchiveShowRows(srcHeads, srcRows);
         for (Ui.GridV g : new Ui.GridV[]{archGrid, arrArchGrid}) {
             if (g == null) continue;
-            g.heads = heads == null ? ARCH_HEADS_DEFAULT : heads;
+            g.stick = false;
+            g.heads = ARCH_HEADS_DEFAULT;
             g.setRowsAuto(show);
+            g.off = 0;
+            g.invalidate();
         }
+    }
+
+    private static String cellAt(String[] row, int idx) {
+        if (row == null || idx < 0 || idx >= row.length || row[idx] == null) return "";
+        return flatCell(row[idx]);
+    }
+
+    private static int findHead(String[] heads, String... variants) {
+        if (heads == null) return -1;
+        for (int i = 0; i < heads.length; i++) {
+            if (heads[i] == null) continue;
+            String h = heads[i].trim().toLowerCase(Locale.US);
+            for (String v : variants) {
+                if (h.equals(v) || h.contains(v)) return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Строки для таблицы «Архив аварий» в формате Лист1.xlsx: Номер, Источник, N массива аварии,
+     * ДД.ММ.ГГ, ЧЧ.ММ.СС, Перечень аварий. Всегда ровно 50 строк (недостающие - пустые).
+     * «Перечень аварий» берётся из CSV/XLS как есть либо расшифровывается из FaultCode1..5.
+     */
+    private static List<String[]> buildArchiveShowRows(String[] heads, List<String[]> rows) {
+        int iNum = findHead(heads, "номер");
+        int iSrc = findHead(heads, "источник");
+        int iArr = findHead(heads, "n массива", "массива аварии");
+        int iDate = findHead(heads, "дд.мм.гг", "дд.мм");
+        int iTime = findHead(heads, "чч.мм.сс", "чч.мм");
+        int iList = findHead(heads, "перечень аварий");
+        if (iNum < 0) iNum = 0;
+        if (iSrc < 0) iSrc = 1;
+        if (iArr < 0) iArr = 2;
+        if (iDate < 0) iDate = 3;
+        if (iTime < 0) iTime = 4;
+        int[] codeIdx = new int[5];
+        int nCodes = 0;
+        if (iList < 0 && heads != null) {
+            for (int k = 1; k <= 5; k++) {
+                int ci = findHead(heads, "faultcode" + k);
+                if (ci >= 0) codeIdx[nCodes++] = ci;
+            }
+        }
+        List<String[]> out = new ArrayList<String[]>(ARCH_SHOW_ROWS);
+        if (rows != null) {
+            for (int r = 0; r < rows.size() && out.size() < ARCH_SHOW_ROWS; r++) {
+                String[] row = rows.get(r);
+                if (row == null) continue;
+                String[] o = new String[ARCH_HEADS_DEFAULT.length];
+                o[0] = cellAt(row, iNum);
+                o[1] = cellAt(row, iSrc);
+                o[2] = cellAt(row, iArr);
+                o[3] = cellAt(row, iDate);
+                o[4] = cellAt(row, iTime);
+                if (iList >= 0) {
+                    o[5] = cellAt(row, iList);
+                } else if (nCodes > 0) {
+                    String[] codes = new String[nCodes];
+                    for (int k = 0; k < nCodes; k++) codes[k] = cellAt(row, codeIdx[k]);
+                    o[5] = decodeAlarmList(o[1], codes);
+                } else {
+                    o[5] = "";
+                }
+                out.add(o);
+            }
+        }
+        while (out.size() < ARCH_SHOW_ROWS) {
+            out.add(new String[]{"", "", "", "", "", ""});
+        }
+        return out;
+    }
+
+    private static int hexWord(String s) {
+        if (s == null) return 0;
+        s = s.trim();
+        if (s.length() == 0) return 0;
+        try {
+            return Integer.parseInt(s, 16) & 0xFFFF;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private static void addAlarmLine(StringBuilder sb, String s) {
+        if (sb.length() > 0) sb.append(" / ");
+        sb.append(s);
+    }
+
+    private static String[] decodeFault2(int w) {
+        switch (w) {
+            case 0x2133:
+                return new String[]{"2:Отказ A26 И", "2:Отказ A25 И", "2:Отказ A24 И", "2:Отказ A23 И", "2:Отказ A22 И", "2:Отказ A29 Ч"};
+            case 0x2131:
+                return new String[]{"2:Отказ A26 И", "2:Отказ A24 И", "2:Отказ A23 И", "2:Отказ A22 И", "2:Отказ A29 Ч"};
+            case 0x0020:
+                return new String[]{"2:Отказ A23 И"};
+            case 0x3333:
+                return new String[]{"2:Отказ A6 И", "2:Отказ A5 И", "2:Отказ A4 И", "2:Отказ A3 И", "2:Отказ A2 И",
+                        "2:Отказ A1 И", "2:Отказ A7, А8 Ч", "2:Отказ A9, А10 Ч"};
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * «Перечень аварий» из кодов архива (как в Лист1.xlsx, снято с 0120 и Лист1.xlsx 24.12):
+     * СКТ - 8 строк датчиков; КК - пусто; инверторы - биты FaultCode1 и известные слова FaultCode2;
+     * нераспознанные коды показываются как FaultCodeN=XXXX.
+     */
+    private static String decodeAlarmList(String source, String[] codes) {
+        String src = source == null ? "" : source.trim();
+        if (src.equals("СКТ")) {
+            return "Обр.датч.статора M2 / Обр.датч.стат.генер / Обр.датч.статора M1 / Обр.датч.подш.генер / "
+                    + "Обр.датч.2подш.M2 / Обр.датч.1подш.M2 / Обр.датч.2подш.M1 / Обр.датч.1подш.M1";
+        }
+        if (src.equals("КК") || codes == null || codes.length == 0) return "";
+        int fc1 = hexWord(codes[0]);
+        int fc2 = codes.length > 1 ? hexWord(codes[1]) : 0;
+        if (fc1 == 0 && fc2 == 0) return "";
+        StringBuilder sb = new StringBuilder();
+        int[][] bits = {
+                {0x0004, 0}, {0x0008, 1}, {0x0020, 2}, {0x0040, 3}, {0x0080, 4}, {0x8000, 5}
+        };
+        String[] labels = {
+                "1:Нет возбужд генер", "1:Превышен ток ген.", "1:Превышен тока B",
+                "1:Превышен тока C", "1:Превышен напряжен", "1:ОТКЛИК ДРАЙВЕРОВ"
+        };
+        int known = 0;
+        for (int[] b : bits) {
+            known |= b[0];
+            if ((fc1 & b[0]) != 0) addAlarmLine(sb, labels[b[1]]);
+        }
+        if ((fc1 & ~known) != 0) addAlarmLine(sb, String.format(Locale.US, "FaultCode1=%04X", fc1));
+        if (fc2 != 0) {
+            String[] lines = decodeFault2(fc2);
+            if (lines != null) {
+                for (String l : lines) addAlarmLine(sb, l);
+            } else {
+                addAlarmLine(sb, String.format(Locale.US, "FaultCode2=%04X", fc2));
+            }
+        }
+        return sb.toString();
     }
 
     /** Кнопка «Открыть архив аварий»: выбор файла архива из папки Download/Monitor. */
