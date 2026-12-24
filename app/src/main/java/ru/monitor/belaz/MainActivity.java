@@ -1552,6 +1552,26 @@ public class MainActivity extends Activity implements CanLink.Events {
         }
     }
 
+    /** Показать в графиках МАССИВ данные открытого файла массива (вызывается из рабочего потока). */
+    private void showArrayFileLoaded(ArchFile f, double[][] matrix, ArrayFile.Extra extra) {
+        final double[][] showM = matrix;
+        final ArrayFile.Extra showExtra = extra;
+        arrFileMode = true;
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (recOn) stopCurrentReadings();
+                showArrFileData(showM, showExtra);
+            }
+        });
+        boolean hasExtra = showExtra != null;
+        String s = "Массив открыт: " + f.name + " (120x20) - графики построены по данным файла"
+                + (hasExtra ? ", включая графики инверторов" : "");
+        toast(s);
+        arrLog(s);
+        AppLog.i("FILE", "открыт массив из файла " + f.name
+                + " - показаны данные файла" + (hasExtra ? " (с листами инверторов)" : ""));
+    }
+
     private void loadArrayFile(final ArchFile f) {
         AppLog.act("выбран файл массива: " + f.name);
         io.execute(new Runnable() {
@@ -1599,22 +1619,7 @@ public class MainActivity extends Activity implements CanLink.Events {
                         }
                     }
                     if (matrix != null) {
-                        final double[][] showM = matrix;
-                        final ArrayFile.Extra showExtra = extra;
-                        arrFileMode = true;
-                        runOnUiThread(new Runnable() {
-                            @Override public void run() {
-                                if (recOn) stopCurrentReadings();
-                                showArrFileData(showM, showExtra);
-                            }
-                        });
-                        boolean hasExtra = showExtra != null;
-                        String s = "Массив открыт: " + f.name + " (120x20) - графики построены по данным файла"
-                                + (hasExtra ? ", включая графики инверторов" : "");
-                        toast(s);
-                        arrLog(s);
-                        AppLog.i("FILE", "открыт массив из файла " + f.name
-                                + " - показаны данные файла" + (hasExtra ? " (с листами инверторов)" : ""));
+                        showArrayFileLoaded(f, matrix, extra);
                         return;
                     }
                     if (rows == null || rows.isEmpty()) throw new Exception("файл пустой");
@@ -1725,7 +1730,15 @@ public class MainActivity extends Activity implements CanLink.Events {
                     }
                     if (rows.isEmpty()) throw new Exception("файл пустой");
                     if (!isArchiveRows(rows)) {
-                        throw new Exception("в файле нет шапки архива аварий (Номер, Источник, N массива аварии, ДД.ММ.ГГ, ЧЧ.ММ.СС, Перечень аварий)");
+                        // Если выбран CSV/XLS массива (120x20, в т.ч. с дополнительными столбцами),
+                        // показываем его в графиках страницы МАССИВ, а не считаем ошибкой архива.
+                        double[][] matrix = ArrayFile.parseRows(rows);
+                        if (matrix != null) {
+                            showArrayFileLoaded(f, matrix, ArrayFile.parseExtraRows(rows));
+                            return;
+                        }
+                        throw new Exception("в файле нет шапки архива аварий (Номер, Источник, N массива аварии, ДД.ММ.ГГ, ЧЧ.ММ.СС, Перечень аварий) "
+                                + "и не найден массив 120x20");
                     }
                     final String nm = f.name;
                     final List<String[]> showRows = rows;
