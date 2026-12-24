@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -19,10 +20,20 @@ final class XlsReader {
     private static final long ENDOFCHAIN = 0xFFFFFFFEL;
     private static final long FREESECT = 0xFFFFFFFFL;
 
+    /** Все листы книги: имя -> строки (в порядке книги). */
+    static Map<String, List<String[]>> readSheets(byte[] file) throws IOException {
+        byte[] wb = extractWorkbook(file);
+        return parseWorkbookAll(wb);
+    }
+
     /** Строки листа (первая строка - заголовок, если есть). Предпочтение листу «Архив аварий», иначе первому. */
     static List<String[]> readSheet(byte[] file) throws IOException {
-        byte[] wb = extractWorkbook(file);
-        return parseWorkbook(wb);
+        Map<String, List<String[]>> all = readSheets(file);
+        if (all.isEmpty()) throw new IOException("В XLS не найдены листы");
+        for (Map.Entry<String, List<String[]>> e : all.entrySet()) {
+            if ("Архив аварий".equalsIgnoreCase(e.getKey())) return e.getValue();
+        }
+        return all.values().iterator().next();
     }
 
     // ------------------------------------------------------------------ OLE Compound File
@@ -155,7 +166,7 @@ final class XlsReader {
         int offset;
     }
 
-    private static List<String[]> parseWorkbook(byte[] wb) throws IOException {
+    private static Map<String, List<String[]>> parseWorkbookAll(byte[] wb) throws IOException {
         List<SheetInfo> sheets = new ArrayList<SheetInfo>();
         List<String> sst = null;
         int pos = 0;
@@ -188,14 +199,15 @@ final class XlsReader {
             pos = data + len;
         }
         if (sheets.isEmpty()) throw new IOException("В XLS не найдены листы");
-        SheetInfo chosen = sheets.get(0);
+        Map<String, List<String[]>> out = new LinkedHashMap<String, List<String[]>>();
         for (SheetInfo si : sheets) {
-            if ("Архив аварий".equalsIgnoreCase(si.name)) {
-                chosen = si;
-                break;
-            }
+            String base = si.name == null ? "" : si.name;
+            String key = base;
+            int k = 2;
+            while (out.containsKey(key)) key = base + " (" + (k++) + ")";
+            out.put(key, parseSheet(wb, si.offset, sst));
         }
-        return parseSheet(wb, chosen.offset, sst);
+        return out;
     }
 
     private static byte[] slice(byte[] b, int off, int len) {

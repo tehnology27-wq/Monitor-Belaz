@@ -352,6 +352,15 @@ final class ArrayCapture {
         return String.format(Locale.US, "%.2f", v / DIV[c]);
     }
 
+    /** Пересчёт сырого слова канала массива в физическую величину (как лист «Именованный»)
+     *  для графиков: живые значения и данные файла показываются в одной шкале. */
+    static double graphPhysical(int c, double v) {
+        if (c < 0 || c >= COLS) return v;
+        if (DIV[c] == 0) return v;
+        if (DIV[c] < 0) return v > 0 ? 6249000.0 / v : 0.0;
+        return v / DIV[c];
+    }
+
     private static String hx(int v) {
         return String.format(Locale.US, "%02X", v & 0xFF);
     }

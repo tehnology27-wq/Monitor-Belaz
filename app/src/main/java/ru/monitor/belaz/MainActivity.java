@@ -93,6 +93,7 @@ public class MainActivity extends Activity implements CanLink.Events {
     private Ui.PanelV arrProg1, arrProg2, arrProgOsc, arrProgArch;
     private Ui.ProgV arrBarArch, arrBarOsc;
     private Ui.GraphStackV graphStack;
+    private volatile boolean arrFileMode = false;   // графики показывают файл массива, а не живой поток CAN
     private Ui.BtnV arrStartBtn;
     private Ui.CheckV arrLockChk;
     // Запись текущих показаний (кнопка Старт/Стоп на МАССИВ): каждые 500 отсчётов - отдельный XLS
@@ -572,6 +573,11 @@ public class MainActivity extends Activity implements CanLink.Events {
             glabels[i] = String.format(Locale.US, "%02d %s\n%s", i + 1, ARR_CH_NAMES[i], ARR_CH_DESCS[i]);
         }
         graphStack.setLabels(glabels);
+        String[] noLive = new String[ARR_CH_NAMES.length];
+        for (int i = 0; i < noLive.length; i++) {
+            if (ARR_CH_SRC[i] == null) noLive[i] = "нет канала в CAN (есть только в файле массива)";
+        }
+        graphStack.setEmptyNotes(noLive);
         root.addView(graphStack, new Ui.Abs.LP(10, 55, 886, 549));
 
         // Вертикальный свайп по свободным областям страницы (вне полей графиков и кнопок)
@@ -612,10 +618,11 @@ public class MainActivity extends Activity implements CanLink.Events {
             recRows.clear();
             recChunkStart = now;
         }
+        arrFileMode = false;
         if (graphStack != null) graphStack.clear();
         setStartButton(true);
-        AppLog.act("МАССИВ: Старт - строятся графики, запись текущих показаний начата");
-        arrLog("Старт: строятся графики, запись текущих показаний (файл каждые " + CUR_CHUNK + " отсчётов)");
+        AppLog.act("МАССИВ: Старт - запись текущих показаний начата; графики строятся по текущим данным CAN");
+        arrLog("Старт: запись текущих показаний (файл каждые " + CUR_CHUNK + " отсчётов), графики - по текущим данным CAN");
     }
 
     private void stopCurrentReadings() {
@@ -647,7 +654,7 @@ public class MainActivity extends Activity implements CanLink.Events {
             Object[] row = new Object[CurrentReadings.CHANNELS + 1];
             row[0] = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date(t));
             for (int i = 0; i < ARR_CH_SRC.length; i++) {
-                Double v = ARR_CH_SRC[i] == null ? null : tel.value(ARR_CH_SRC[i], Telemetry.LEFT, false);
+                Double v = arrChannelValue(i);
                 if (v == null) row[i + 1] = "";
                 else row[i + 1] = Math.rint(v.doubleValue() * 1000.0) / 1000.0;
             }
@@ -1352,13 +1359,49 @@ public class MainActivity extends Activity implements CanLink.Events {
                     while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
                     in.close();
                     byte[] data = o.toByteArray();
-                    List<String[]> rows;
-                    if (data.length >= 4 && (data[0] & 0xFF) == 0xD0 && (data[1] & 0xFF) == 0xCF) {
-                        rows = XlsReader.readSheet(data);
+                    final boolean xls = data.length >= 4 && (data[0] & 0xFF) == 0xD0 && (data[1] & 0xFF) == 0xCF;
+                    List<String[]> rows = null;
+                    double[][] matrix = null;
+                    if (xls) {
+                        Map<String, List<String[]>> sheets = XlsReader.readSheets(data);
+                        if (sheets.isEmpty()) throw new Exception("в XLS не найдены листы");
+                        List<String[]> main = null;
+                        for (Map.Entry<String, List<String[]>> e : sheets.entrySet()) {
+                            if ("Архив аварий".equalsIgnoreCase(e.getKey())) {
+                                main = e.getValue();
+                                break;
+                            }
+                        }
+                        if (main == null) main = sheets.values().iterator().next();
+                        if (isArchiveRows(main)) {
+                            rows = main;
+                        } else {
+                            matrix = ArrayFile.parseXlsSheets(sheets);
+                            if (matrix == null) rows = main;
+                        }
                     } else {
                         rows = parseTextArchive(data);
+                        if (rows.isEmpty()) throw new Exception("файл пустой");
+                        if (!isArchiveRows(rows)) {
+                            matrix = ArrayFile.parseRows(rows);
+                        }
                     }
-                    if (rows.isEmpty()) throw new Exception("файл пустой");
+                    if (matrix != null) {
+                        final double[][] showM = matrix;
+                        arrFileMode = true;
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (recOn) stopCurrentReadings();
+                                if (graphStack != null) graphStack.setMatrix(showM);
+                            }
+                        });
+                        String s = "Массив открыт: " + f.name + " (120x20) - графики построены по данным файла";
+                        toast(s);
+                        arrLog(s);
+                        AppLog.i("FILE", "открыт массив из файла " + f.name + " - 120x20 показаны в графиках");
+                        return;
+                    }
+                    if (rows == null || rows.isEmpty()) throw new Exception("файл пустой");
                     final boolean archive = isArchiveRows(rows);
                     final List<String[]> showRows = rows;
                     runOnUiThread(new Runnable() {
@@ -1367,11 +1410,12 @@ public class MainActivity extends Activity implements CanLink.Events {
                             else showArrayDialog(f, showRows);
                         }
                     });
-                    String s = (archive ? "Архив аварий открыт: " : "Массив открыт: ") + f.name
+                    String s = (archive ? "Архив аварий открыт: " : "Файл открыт: ") + f.name
                             + " (строк: " + (archive ? Math.max(0, rows.size() - 1) : rows.size()) + ")";
                     toast(s);
                     arrLog(s);
-                    AppLog.i("FILE", (archive ? "открыт архив аварий из файла " : "открыт массив из файла ")
+                    if (!archive) arrLog("В файле " + f.name + " не найден массив 120x20 - показан как текст");
+                    AppLog.i("FILE", (archive ? "открыт архив аварий из файла " : "открыт файл без массива 120x20 ")
                             + f.name + ", строк=" + rows.size());
                 } catch (Exception e) {
                     AppLog.e("FILE", "Не удалось прочитать файл массива " + f.name, e);
@@ -2786,19 +2830,27 @@ public class MainActivity extends Activity implements CanLink.Events {
         rateN++;
     }
 
+    /** Живое значение канала массива в физических единицах (как лист «Именованный»/графики файла). */
+    private Double arrChannelValue(int i) {
+        if (i < 0 || i >= ARR_CH_SRC.length || ARR_CH_SRC[i] == null) return null;
+        Double raw = tel.value(ARR_CH_SRC[i], Telemetry.LEFT, true);
+        if (raw == null) return null;
+        return ArrayCapture.graphPhysical(i, raw.doubleValue());
+    }
+
     /** Живые значения левого инвертора - в графики страницы МАССИВ (каналы по суффиксу кадра).
-     *  Графики строятся и показания записываются только после нажатия «Старт». */
+     *  Графики строятся по текущим данным сразу; после открытия файла массива показывается файл. */
     private void feedGraph(CanFrame f) {
         Ui.GraphStackV g = graphStack;
-        if (g == null || !recOn) return;
+        if (g == null || arrFileMode) return;
         if ((f.id & 0xFFFF0000) != Telemetry.LEFT) return;
         int suf = f.id & 0xFFFF;
         for (int i = 0; i < ARR_CH_SRC.length; i++) {
             if (ARR_CH_SRC[i] == null || ARR_CH_SUFFIX[i] != suf) continue;
-            Double v = tel.value(ARR_CH_SRC[i], Telemetry.LEFT, false);
+            Double v = arrChannelValue(i);
             if (v != null) g.push(i, v.doubleValue());
         }
-        if (suf == 0x1000) recordCurrent(f.t);
+        if (recOn && suf == 0x1000) recordCurrent(f.t);
     }
 
     @Override

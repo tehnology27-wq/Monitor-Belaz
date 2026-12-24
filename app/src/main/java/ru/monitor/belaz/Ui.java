@@ -982,8 +982,10 @@ final class Ui {
         final Paint cursorP = newPaint(0xFF0000FF);
         final Paint valBoxP = newPaint(0xFF0000FF);
         final Paint valTp = textPaint(11, "MS Sans Serif", true, false);
+        final Paint noteP = textPaint(12, "MS Sans Serif", false, false);
         Paint tp1 = textPaint(12, "MS Sans Serif", true, false);
         Paint tp2 = textPaint(11, "MS Sans Serif", false, false);
+        String[] emptyNotes = new String[0];   // пояснение в поле графика, пока по каналу нет точек
         // выбранная вертикальная линия (общая для всех графиков), -1 - не выбрана
         int selSlot = -1;
         boolean lockCursor = false;
@@ -1000,6 +1002,33 @@ final class Ui {
             cursorP.setStrokeWidth(1.5f);
             valBoxP.setStyle(Paint.Style.FILL);
             valTp.setColor(0xFFFF8000);
+            noteP.setColor(0xFF808080);
+            noteP.setTextAlign(Paint.Align.CENTER);
+        }
+
+        /** Пояснение в поле графика, пока в нём нет точек (например, канал отсутствует в CAN). */
+        void setEmptyNotes(String[] notes) {
+            emptyNotes = notes == null ? new String[0] : notes;
+            invalidate();
+        }
+
+        /** Показать готовую матрицу файла массива [120][20]: по столбцу канала - 120 точек. */
+        void setMatrix(double[][] m) {
+            if (m == null) return;
+            synchronized (data) {
+                for (int c = 0; c < data.size(); c++) {
+                    List<Double> b = data.get(c);
+                    b.clear();
+                    int lim = Math.min(MAX_POINTS, m.length);
+                    for (int r = 0; r < lim; r++) {
+                        double[] row = m[r];
+                        if (row != null && c < row.length) b.add(row[c]);
+                    }
+                }
+            }
+            off = 0;
+            selSlot = -1;
+            invalidate();
         }
 
         void setLabels(String[] l) {
@@ -1210,6 +1239,14 @@ final class Ui {
                     }
                     lineP.setColor(BLACK);
                     c.drawPath(path, lineP);
+                } else if (b == null || b.isEmpty()) {
+                    String note = i < emptyNotes.length ? emptyNotes[i] : null;
+                    if (note != null && note.length() > 0) {
+                        float nx = gx + gw / 2f;
+                        Paint.FontMetrics fm = noteP.getFontMetrics();
+                        float ny = gt + gh / 2f - (fm.ascent + fm.descent) / 2f;
+                        c.drawText(note, nx, ny, noteP);
+                    }
                 }
                 if (selSlot >= 0) {
                     float vx = gx + (gw - 1) * selSlot / (float) (MAX_POINTS - 1);
