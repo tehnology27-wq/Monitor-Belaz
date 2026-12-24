@@ -970,18 +970,16 @@ final class Ui {
     static class GraphStackV extends ScrollV {
         static final int GRAPH_H = 176;      // было 44 px, увеличено в 4 раза
         static final int HEADER_H = 30;      // заголовок группы графиков (не график)
-        static final int MAX_DESC_LINES = 3;
         static final int MAX_POINTS = 120;   // на экране не больше 120 отчётов (точек) на график
         String[] labels = new String[0];
         String[] titles = new String[0];
-        String[][] descLines = new String[0][];
+        String[] descTexts = new String[0];
         boolean[] headerRows = new boolean[0];
         int[] rowTops = new int[0];
         int[] rowHeights = new int[0];
         int totalH = 0;
         final List<List<Double>> data = new ArrayList<List<Double>>();
         int rowH = GRAPH_H + 8;              // поле графика + отступы по 4 px
-        int labelW = 140;
         final Paint borderP = newPaint(0xFF909090);
         final Paint lineP = newPaint(BLACK);
         final Paint fillP = newPaint(WHITE);
@@ -1010,6 +1008,9 @@ final class Ui {
             cursorP.setStrokeWidth(1.5f);
             valBoxP.setStyle(Paint.Style.FILL);
             valTp.setColor(0xFFFFFF00);
+            // Надписи на поле графика - полупрозрачным шрифтом в левом верхнем углу.
+            tp1.setColor(0x99000000);
+            tp2.setColor(0x99000000);
             noteP.setColor(0xFF808080);
             noteP.setTextAlign(Paint.Align.CENTER);
             headerTp.setColor(0xFF000080);
@@ -1079,85 +1080,25 @@ final class Ui {
             headerRows = new boolean[n];
             if (headers != null) System.arraycopy(headers, 0, headerRows, 0, Math.min(n, headers.length));
             titles = new String[n];
-            descLines = new String[n][];
+            descTexts = new String[n];
             rowTops = new int[n];
             rowHeights = new int[n];
             totalH = 0;
-            float need = 0;
             for (int i = 0; i < n; i++) {
                 rowTops[i] = totalH;
                 rowHeights[i] = headerRows[i] ? HEADER_H : rowH;
                 totalH += rowHeights[i];
                 String[] parts = labels[i].split("\n", -1);
                 titles[i] = parts[0];
-                if (headerRows[i]) {
-                    descLines[i] = new String[0];
-                    continue;
-                }
-                need = Math.max(need, tp1.measureText(titles[i]));
-                if (parts.length > 1 && parts[1].trim().length() > 0) {
-                    descLines[i] = splitBalanced(tp2, parts[1].trim(), MAX_DESC_LINES);
-                    for (String ln : descLines[i]) need = Math.max(need, tp2.measureText(ln));
+                if (!headerRows[i] && parts.length > 1 && parts[1].trim().length() > 0) {
+                    descTexts[i] = parts[1].trim();
                 } else {
-                    descLines[i] = new String[0];
+                    descTexts[i] = "";
                 }
             }
-            // 4 px слева; ширина колонки надписей - по самой широкой надписи.
-            // Поля всех графиков начинаются правее на 5 мм от края надписей и выровнены по вертикали.
-            labelW = Math.max(4, (int) Math.ceil(need) + 4);
             data.clear();
             for (int i = 0; i < n; i++) data.add(new ArrayList<Double>());
             invalidate();
-        }
-
-        /**
-         * Разбивает текст на k = min(maxLines, число слов) строк, минимизируя ширину самой
-         * длинной строки (динамическое программирование по словам).
-         */
-        static String[] splitBalanced(Paint p, String s, int maxLines) {
-            String[] words = s.split("\\s+");
-            int n = words.length;
-            if (n <= 1) return new String[]{s};
-            int k = Math.min(maxLines, n);
-            final float INF = Float.MAX_VALUE / 4f;
-            float[][] width = new float[n][n];
-            for (int i = 0; i < n; i++) {
-                StringBuilder sb = new StringBuilder();
-                for (int j = i; j < n; j++) {
-                    if (j > i) sb.append(' ');
-                    sb.append(words[j]);
-                    width[i][j] = p.measureText(sb.toString());
-                }
-            }
-            float[][] dp = new float[k + 1][n + 1];
-            int[][] cut = new int[k + 1][n + 1];
-            for (int g = 0; g <= k; g++) for (int i = 0; i <= n; i++) dp[g][i] = INF;
-            dp[0][0] = 0;
-            for (int g = 1; g <= k; g++) {
-                for (int i = g; i <= n; i++) {
-                    for (int j = g - 1; j < i; j++) {
-                        if (dp[g - 1][j] >= INF) continue;
-                        float v = Math.max(dp[g - 1][j], width[j][i - 1]);
-                        if (v < dp[g][i]) {
-                            dp[g][i] = v;
-                            cut[g][i] = j;
-                        }
-                    }
-                }
-            }
-            String[] out = new String[k];
-            int end = n;
-            for (int g = k; g >= 1; g--) {
-                int start = cut[g][end];
-                StringBuilder sb = new StringBuilder();
-                for (int w = start; w < end; w++) {
-                    if (w > start) sb.append(' ');
-                    sb.append(words[w]);
-                }
-                out[g - 1] = sb.toString();
-                end = start;
-            }
-            return out;
         }
 
         void push(int ch, double v) {
@@ -1195,8 +1136,16 @@ final class Ui {
             return px / k;
         }
 
+        /** Левый край поля графика: 3 мм от края экрана (в координатах этого View). */
         private float graphX() {
-            return labelW + mmToLocal(5f);
+            float inContent = 0f;
+            View v = this;
+            while (v != null) {
+                inContent += v.getLeft();
+                ViewParent p = v.getParent();
+                v = p instanceof View ? (View) p : null;
+            }
+            return Math.max(0f, mmToLocal(3f) - inContent);
         }
 
         private float graphW(int w) {
@@ -1264,8 +1213,6 @@ final class Ui {
             int w = getWidth();
             int h = getHeight();
             p_fill(c, w, h);
-            float lh1 = tp1.getFontMetrics().descent - tp1.getFontMetrics().ascent;
-            float lh2 = tp2.getFontMetrics().descent - tp2.getFontMetrics().ascent;
             float gx = graphX();
             float gw = graphW(w, gx);
             float valGap = selSlot >= 0 ? mmToLocal(3f) : 0f;
@@ -1279,28 +1226,12 @@ final class Ui {
                     borderP.setColor(0xFF909090);
                     c.drawLine(0, y, w, y, borderP);
                     c.drawLine(0, y + rh, w, y + rh, borderP);
-                    drawText(c, headerTp, titles[i], 6, y, w - 6, y + rh, 0);
+                    drawText(c, headerTp, titles[i], gx, y, w - 6, y + rh, 0);
                     continue;
                 }
                 // область графика: одна высота (176 px) и одна левая граница для всех строк
                 float gt = y + 4;
                 float gh = GRAPH_H;
-                // подпись: жирная первая строка остаётся, остальной текст разбит на 3 строки;
-                // весь блок надписи выравнивается по середине высоты графика
-                String[] dl = i < descLines.length ? descLines[i] : null;
-                int nd = dl == null ? 0 : dl.length;
-                float blockH = lh1 + (nd > 0 ? 3 + lh2 * nd : 0);
-                float ty = gt + (gh - blockH) / 2f;
-                drawText(c, tp1, titles[i], 4, ty, labelW, ty + lh1, 0);
-                if (nd > 0) {
-                    StringBuilder sb = new StringBuilder();
-                    for (int k = 0; k < nd; k++) {
-                        if (k > 0) sb.append('\n');
-                        sb.append(dl[k]);
-                    }
-                    float dy = ty + lh1 + 3;
-                    drawText(c, tp2, sb.toString(), 4, dy, labelW, dy + lh2 * nd, 0);
-                }
                 fillP.setColor(WHITE);
                 c.drawRect(gx, gt, gx + gw, gt + gh, fillP);
                 borderP.setColor(0xFF909090);
@@ -1341,6 +1272,7 @@ final class Ui {
                         c.drawText(note, nx, ny, noteP);
                     }
                 }
+                drawGraphLabel(c, gx, gt, gw, gh, i);
                 if (selSlot >= 0) {
                     float vx = gx + (gw - 1) * selSlot / (float) (MAX_POINTS - 1);
                     c.drawLine(vx, gt, vx, gt + gh, cursorP);
@@ -1359,6 +1291,24 @@ final class Ui {
                     drawText(c, valTp, txt, bx, by, bx + bw, by + bh, 2);
                 }
             }
+        }
+
+        /** Наименование и пояснение - на поле графика в левом верхнем углу одной строкой. */
+        private void drawGraphLabel(Canvas c, float gx, float gt, float gw, float gh, int row) {
+            if (row < 0 || row >= titles.length) return;
+            String title = titles[row] == null ? "" : titles[row];
+            String desc = row < descTexts.length && descTexts[row] != null ? descTexts[row] : "";
+            Paint.FontMetrics fm1 = tp1.getFontMetrics();
+            Paint.FontMetrics fm2 = tp2.getFontMetrics();
+            float baseline = gt + 3f - Math.min(fm1.ascent, fm2.ascent);
+            float x = gx + 4f;
+            c.save();
+            c.clipRect(gx + 1f, gt + 1f, gx + gw - 1f, gt + gh - 1f);
+            c.drawText(title, x, baseline, tp1);
+            if (desc.length() > 0) {
+                c.drawText(desc, x + tp1.measureText(title) + 6f, baseline, tp2);
+            }
+            c.restore();
         }
 
         private void p_fill(Canvas c, int w, int h) {

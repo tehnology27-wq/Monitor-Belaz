@@ -631,6 +631,9 @@ public class MainActivity extends Activity implements CanLink.Events {
         root.bg = 0xFFFFFFE1;
         root.bo = 1;
         root.bw = 1;
+        // Поля графиков выдвинуты влево почти к краю экрана (отступ 3 мм), поэтому
+        // контейнер графиков шире самой страницы и может выходить за её левую границу.
+        root.setClipChildren(false);
         pages[P_ARR] = root;
         panel1.addView(root, new Ui.Abs.LP(9, 24, 906, 609));
 
@@ -737,7 +740,9 @@ public class MainActivity extends Activity implements CanLink.Events {
         }
         graphStack.setLabels(glabels, gheaders);
         graphStack.setEmptyNotes(arrLiveNotes);
-        root.addView(graphStack, new Ui.Abs.LP(10, 55, 886, 549));
+        // Сдвигаем контейнер графиков влево к краю экрана; точный отступ поля 3 мм
+        // от края экрана вычисляется в GraphStackV с учётом масштаба формы.
+        root.addView(graphStack, new Ui.Abs.LP(-8, 55, 904, 549));
 
         // При сохранении массива дописываем вправо столбцы со всеми переменными обоих инверторов.
         arr.setExtraProvider(new ArrayCapture.ExtraProvider() {
