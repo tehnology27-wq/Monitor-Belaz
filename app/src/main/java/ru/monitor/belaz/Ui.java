@@ -1216,6 +1216,7 @@ final class Ui {
             float gx = graphX();
             float gw = graphW(w, gx);
             float valGap = selSlot >= 0 ? mmToLocal(3f) : 0f;
+            float valBelowLabel = selSlot >= 0 ? mmToLocal(2f) : 0f;
             for (int i = 0; i < labels.length; i++) {
                 float y = rowTops[i] - off;
                 float rh = rowHeights[i];
@@ -1286,11 +1287,25 @@ final class Ui {
                     if (bx + bw > gx + gw) bx = vx - valGap - bw;
                     if (bx < gx) bx = gx;
                     if (bx + bw > gx + gw) bx = gx + gw - bw;
-                    float by = gt + 1;
+                    // прямоугольник со значением - ниже надписи на поле графика с отступом 2 мм
+                    float by = graphLabelBottom(gt) + valBelowLabel;
+                    if (by + bh > gt + gh - 1f) by = Math.max(gt + 1f, gt + gh - 1f - bh);
                     c.drawRect(bx, by, bx + bw, by + bh, valBoxP);
                     drawText(c, valTp, txt, bx, by, bx + bw, by + bh, 2);
                 }
             }
+        }
+
+        private float graphLabelBaseline(float gt) {
+            Paint.FontMetrics fm1 = tp1.getFontMetrics();
+            Paint.FontMetrics fm2 = tp2.getFontMetrics();
+            return gt + 3f - Math.min(fm1.ascent, fm2.ascent);
+        }
+
+        private float graphLabelBottom(float gt) {
+            Paint.FontMetrics fm1 = tp1.getFontMetrics();
+            Paint.FontMetrics fm2 = tp2.getFontMetrics();
+            return graphLabelBaseline(gt) + Math.max(fm1.descent, fm2.descent);
         }
 
         /** Наименование и пояснение - на поле графика в левом верхнем углу одной строкой. */
@@ -1298,9 +1313,7 @@ final class Ui {
             if (row < 0 || row >= titles.length) return;
             String title = titles[row] == null ? "" : titles[row];
             String desc = row < descTexts.length && descTexts[row] != null ? descTexts[row] : "";
-            Paint.FontMetrics fm1 = tp1.getFontMetrics();
-            Paint.FontMetrics fm2 = tp2.getFontMetrics();
-            float baseline = gt + 3f - Math.min(fm1.ascent, fm2.ascent);
+            float baseline = graphLabelBaseline(gt);
             float x = gx + 4f;
             c.save();
             c.clipRect(gx + 1f, gt + 1f, gx + gw - 1f, gt + gh - 1f);
