@@ -960,12 +960,12 @@ final class Ui {
     }
 
     /**
-     * Столб живых графиков: подписи слева, график справа - чёрная линия, диапазон данных
-     * занимает 75% высоты области графика по центру (шкала адаптивная - по текущим данным).
-     * Поле графика 176 px (в 4 раза выше прежних 44 px). Подпись: первая строка жирным
-     * (номер и обозначение), остальной текст разбит на 3 строки; ширина колонки подписей
-     * вычисляется по оптимальному разбиению, поэтому все графики начинаются на одной
-     * вертикали и занимают всё освободившееся место. Вертикальная прокрутка - перетаскиванием.
+     * Столб живых графиков: чёрная линия на белом поле; вертикальная шкала адаптивная -
+     * по текущим данным каждого графика, с округлённым диапазоном, а график занимает не более
+     * 75% высоты поля (с учётом толщины линии) и центрируется по вертикали.
+     * Поле графика 176 px (в 4 раза выше прежних 44 px). Наименование и пояснение выводятся
+     * одной полупрозрачной строкой в левом верхнем углу поля; поля всех графиков выровнены
+     * по одной вертикали с отступом 3 мм от края экрана. Вертикальная прокрутка - перетаскиванием.
      */
     static class GraphStackV extends ScrollV {
         static final int GRAPH_H = 176;      // было 44 px, увеличено в 4 раза
@@ -1148,6 +1148,20 @@ final class Ui {
             return Math.max(0f, mmToLocal(3f) - inContent);
         }
 
+        /** Адаптивный диапазон вертикальной шкалы: округляет вверх до удобной ступени,
+         *  чтобы данные вместе с толщиной линии занимали не более 75% высоты поля. */
+        private static double niceScaleRange(double minRange) {
+            if (!(minRange > 0.0) || Double.isInfinite(minRange)) return minRange;
+            double exp = Math.floor(Math.log10(minRange));
+            double base = Math.pow(10.0, exp);
+            double f = minRange / base;
+            double[] steps = {1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0};
+            for (double k : steps) {
+                if (f <= k + 1e-9) return k * base;
+            }
+            return 10.0 * base;
+        }
+
         private float graphW(int w) {
             return graphW(w, graphX());
         }
@@ -1241,26 +1255,50 @@ final class Ui {
                 synchronized (data) {
                     if (i < data.size()) b = new ArrayList<Double>(data.get(i));
                 }
-                float span = gh * 0.75f;
-                float base = gt + gh - (gh - span) / 2f;
                 double mn = Double.POSITIVE_INFINITY, mx = Double.NEGATIVE_INFINITY;
+                boolean hasData = false;
                 if (b != null) {
                     for (double v : b) {
+                        if (Double.isNaN(v) || Double.isInfinite(v)) continue;
                         if (v < mn) mn = v;
                         if (mx < v) mx = v;
+                        hasData = true;
                     }
                 }
-                if (b != null && b.size() >= 2) {
-                    // фиксированная шкала на MAX_POINTS отчётов: старые вытесняются слева
+                // Предел высоты графика - 75% поля с учётом толщины линии.
+                float maxPlotH = Math.max(1f, gh * 0.75f - lineP.getStrokeWidth());
+                float centerY = gt + gh / 2f;
+                if (b != null && b.size() >= 2 && hasData) {
+                    // адаптивная шкала по текущим данным; старые точки вытесняются слева
+                    boolean flat = mx <= mn;
+                    double scaleMid = (mx + mn) / 2.0;
+                    double scaleRange = flat ? 0.0
+                            : niceScaleRange((mx - mn) * gh / maxPlotH);
+                    float yLo = centerY - maxPlotH / 2f;
+                    float yHi = centerY + maxPlotH / 2f;
                     Path path = new Path();
+                    boolean started = false;
                     for (int k = 0; k < b.size(); k++) {
                         float px = gx + (gw - 1) * k / (float) (MAX_POINTS - 1);
                         double v = b.get(k);
+                        if (Double.isNaN(v) || Double.isInfinite(v)) {
+                            started = false;
+                            continue;
+                        }
                         float yy;
-                        if (mx > mn) yy = (float) (base - (v - mn) / (mx - mn) * span);
-                        else yy = gt + gh / 2f;
-                        if (k == 0) path.moveTo(px, yy);
-                        else path.lineTo(px, yy);
+                        if (flat) {
+                            yy = centerY;
+                        } else {
+                            yy = (float) (centerY - (v - scaleMid) / scaleRange * gh);
+                            if (yy < yLo) yy = yLo;
+                            if (yy > yHi) yy = yHi;
+                        }
+                        if (!started) {
+                            path.moveTo(px, yy);
+                            started = true;
+                        } else {
+                            path.lineTo(px, yy);
+                        }
                     }
                     lineP.setColor(BLACK);
                     c.drawPath(path, lineP);
