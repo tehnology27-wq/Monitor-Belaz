@@ -670,13 +670,14 @@ public class MainActivity extends Activity implements CanLink.Events {
                 showArrayFilePicker();
             }
         });
-        arrStartBtn = arrButton(root, "Старт", 470, 6, 86, 26, new View.OnClickListener() {
+        arrStartBtn = arrButton(root, "Старт", 296, 33, 86, 20, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (recOn) stopCurrentReadings(); else startCurrentReadings();
             }
         });
         arrStartBtn.setBg(Ui.BLACK);
         arrStartBtn.fg = 0xFFFFFF00;
+        arrStartBtn.setFont(11, "MS Sans Serif", true, false);
         // Флажок «Фиксация вертикальной линии» - рядом со строкой состояния (сразу справа от неё)
         arrLockChk = new Ui.CheckV(this);
         arrLockChk.text = "Фиксация вертикальной линии";
@@ -689,7 +690,8 @@ public class MainActivity extends Activity implements CanLink.Events {
                 AppLog.act("МАССИВ: фиксация вертикальной линии = " + (arrLockChk.checked ? "вкл" : "выкл"));
             }
         });
-        root.addView(arrLockChk, new Ui.Abs.LP(0, 34, 260, 18));
+        int lockW = (int) Math.ceil(arrLockChk.tp.measureText(arrLockChk.text)) + 26;
+        root.addView(arrLockChk, new Ui.Abs.LP(0, 34, lockW, 18));
         root.post(new Runnable() {
             @Override public void run() { positionArrLockChk(); }
         });
@@ -3131,11 +3133,24 @@ public class MainActivity extends Activity implements CanLink.Events {
         }
         if (k <= 0.0001f) k = 1f;
         int x = Math.round(px / k - base);
-        if (x == arrLockX) return;
-        arrLockX = x;
         Ui.Abs.LP lp = (Ui.Abs.LP) arrLockChk.getLayoutParams();
-        lp.x = x;
-        arrLockChk.requestLayout();
+        boolean moved = false;
+        if (x != arrLockX) {
+            arrLockX = x;
+            lp.x = x;
+            arrLockChk.requestLayout();
+            moved = true;
+        }
+        if (arrStartBtn != null && arrStartBtn.getLayoutParams() instanceof Ui.Abs.LP) {
+            int lockW = arrLockChk.getWidth() > 0 ? arrLockChk.getWidth() : lp.width;
+            Ui.Abs.LP slp = (Ui.Abs.LP) arrStartBtn.getLayoutParams();
+            int sx = x + lockW + 8;
+            if (slp.x != sx) {
+                slp.x = sx;
+                arrStartBtn.requestLayout();
+            }
+        }
+        if (moved) arrLockChk.invalidate();
     }
 
     /** Кнопка «Скачать массив» на время приёма массива показывает прогресс, затем возвращается к исходному виду. */
