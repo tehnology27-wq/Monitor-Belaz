@@ -99,6 +99,7 @@ public class MainActivity extends Activity implements CanLink.Events {
     private Ui.BtnV arrDlBtn;
     private int arrDlShownPct = -1;
     private Ui.CheckV arrLockChk;
+    private int arrLockX = Integer.MIN_VALUE;
     // Запись текущих показаний (кнопка Старт/Стоп на МАССИВ): каждые 500 отсчётов - отдельный XLS
     private static final int CUR_CHUNK = 500;
     private final Object recLock = new Object();
@@ -688,7 +689,10 @@ public class MainActivity extends Activity implements CanLink.Events {
                 AppLog.act("МАССИВ: фиксация вертикальной линии = " + (arrLockChk.checked ? "вкл" : "выкл"));
             }
         });
-        root.addView(arrLockChk, new Ui.Abs.LP(232, 34, 260, 18));
+        root.addView(arrLockChk, new Ui.Abs.LP(0, 34, 260, 18));
+        root.post(new Runnable() {
+            @Override public void run() { positionArrLockChk(); }
+        });
 
         // Живые графики каналов Шапки - друг под другом, ниже компактной строки состояния;
         // под ними - сгруппированные по инверторам остальные функции из выпадающих списков.
@@ -3090,6 +3094,7 @@ public class MainActivity extends Activity implements CanLink.Events {
                 outs.addAll(arr.flush(now, 3000, false));
                 saveOuts(outs);
                 updateArrDownloadButton();
+                positionArrLockChk();
                 String dropped = arr.takeDropNotes();
                 if (dropped != null) arrLog(dropped);
                 if (arr.archiveVersion() != archShownVersion) {
@@ -3108,6 +3113,30 @@ public class MainActivity extends Activity implements CanLink.Events {
             h.postDelayed(this, 200);
         }
     };
+
+    /** Флажок «Фиксация вертикальной линии» - у левого края экрана с отступом 3 мм (как поля графиков). */
+    private void positionArrLockChk() {
+        if (arrLockChk == null || !(arrLockChk.getParent() instanceof View)) return;
+        View parent = (View) arrLockChk.getParent();
+        float px = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_MM, 3f,
+                getResources().getDisplayMetrics());
+        float k = 1f;
+        float base = 0f;
+        View v = parent;
+        while (v != null) {
+            k *= v.getScaleX();
+            base += v.getLeft();
+            android.view.ViewParent vp = v.getParent();
+            v = vp instanceof View ? (View) vp : null;
+        }
+        if (k <= 0.0001f) k = 1f;
+        int x = Math.round(px / k - base);
+        if (x == arrLockX) return;
+        arrLockX = x;
+        Ui.Abs.LP lp = (Ui.Abs.LP) arrLockChk.getLayoutParams();
+        lp.x = x;
+        arrLockChk.requestLayout();
+    }
 
     /** Кнопка «Скачать массив» на время приёма массива показывает прогресс, затем возвращается к исходному виду. */
     private void updateArrDownloadButton() {
