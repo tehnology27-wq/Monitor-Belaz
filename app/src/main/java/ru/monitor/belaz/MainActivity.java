@@ -100,9 +100,9 @@ public class MainActivity extends Activity implements CanLink.Events {
     private int arrDlShownPct = -1;
     private Ui.CheckV arrLockChk;
     private int arrLockX = Integer.MIN_VALUE;
-    // Левый край содержимого страницы МАССИВ (локально в root): вычисляется по левому краю
-    // надписи «МАССИВ» в чёрной строке заголовка PanelHead.
-    private int arrLeftX = 287;
+    // Левый край содержимого страницы МАССИВ (локально в root): совпадает с левым краем
+    // чёрного фона строки заголовка PanelHead (win x = 8 + 1 = 9, root лежит в win с x = 17).
+    private int arrLeftX = -8;
     // Запись текущих показаний (кнопка Старт/Стоп на МАССИВ): каждые 500 отсчётов - отдельный XLS
     private static final int CUR_CHUNK = 500;
     private final Object recLock = new Object();
@@ -637,16 +637,13 @@ public class MainActivity extends Activity implements CanLink.Events {
         root.bg = 0xFFFFFFE1;
         root.bo = 1;
         root.bw = 1;
-        // Все элементы страницы выровнены по левому краю надписи «МАССИВ»
-        // в чёрной строке заголовка (PanelHead, win x=9, ширина 910, текст по центру).
+        // Все элементы страницы выровнены по левому краю чёрного фона строки заголовка
+        // (PanelHead: win x = panel1.x 8 + head.x 1 = 9; локально в root это -8).
         root.setClipChildren(false);
         panel1.setClipChildren(false);
-        float headTextW = head != null ? head.tp.measureText("МАССИВ") : 0f;
-        int arrLeftWin = Math.round(8f + 1f + (910f - headTextW) / 2f);
-        arrLeftX = arrLeftWin - 17; // root лежит в win с x = 8 (panel1) + 9
+        arrLeftX = 9 - 17;
         int arrLeft = arrLeftX;
-        int stackW = 913 - arrLeftWin;
-        if (stackW < 100) stackW = 100;
+        int stackW = 904;
         pages[P_ARR] = root;
         panel1.addView(root, new Ui.Abs.LP(9, 24, 906, 609));
 
@@ -751,7 +748,7 @@ public class MainActivity extends Activity implements CanLink.Events {
         }
         graphStack.setLabels(glabels, gheaders);
         graphStack.setEmptyNotes(arrLiveNotes);
-        // Контейнер графиков выровнен по левому краю надписи «МАССИВ» в заголовке,
+        // Контейнер графиков выровнен по левому краю чёрного фона строки заголовка,
         // поля графиков начинаются от левой границы контейнера.
         root.addView(graphStack, new Ui.Abs.LP(arrLeft, 55, stackW, 549));
 
@@ -3128,10 +3125,9 @@ public class MainActivity extends Activity implements CanLink.Events {
         }
     };
 
-    /** Флажок «Фиксация вертикальной линии» - по левому краю надписи «МАССИВ» в заголовке. */
+    /** Флажок «Фиксация вертикальной линии» - по левому краю чёрного фона строки заголовка. */
     private void positionArrLockChk() {
         if (arrLockChk == null || !(arrLockChk.getParent() instanceof View)) return;
-        // Левая граница надписи «МАССИВ» в чёрной строке заголовка уже учтена в arrLeftX.
         int x = arrLeftX;
         Ui.Abs.LP lp = (Ui.Abs.LP) arrLockChk.getLayoutParams();
         boolean moved = false;
