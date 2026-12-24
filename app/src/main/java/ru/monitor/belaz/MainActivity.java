@@ -63,7 +63,6 @@ public class MainActivity extends Activity implements CanLink.Events {
     private static final int REQ_OPEN = 71;
     private static final int REQ_ARCH = 74;
     private static final int REQ_ARRAY = 75;
-    private static final int REQ_ARCH_CSV = 76;
     private static final int REQ_STORAGE = 72;
     private static final int REQ_BT = 73;
     private static final int DW = 934;
@@ -675,11 +674,6 @@ public class MainActivity extends Activity implements CanLink.Events {
         });
         arrStartBtn.setBg(Ui.BLACK);
         arrStartBtn.fg = 0xFFFFFF00;
-        arrButton(root, "Открыть архив CSV", 560, 6, 134, 26, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                showArchiveCsvPicker();
-            }
-        });
         // Флажок «Фиксация вертикальной линии» - рядом со строкой состояния (сразу справа от неё)
         arrLockChk = new Ui.CheckV(this);
         arrLockChk.text = "Фиксация вертикальной линии";
@@ -1432,87 +1426,26 @@ public class MainActivity extends Activity implements CanLink.Events {
         return arch.isEmpty() ? all : arch;
     }
 
-    /** CSV-файлы из Download/Monitor, пригодные для открытия как архив аварий. */
-    private List<ArchFile> listCsvArchiveFiles() {
-        List<ArchFile> csv = new ArrayList<ArchFile>();
-        for (ArchFile f : listMonitorFiles()) {
-            if (isCsvArchiveName(f.name)) csv.add(f);
-        }
-        return csv;
-    }
-
-    /** Кнопка «Открыть архив CSV» на странице МАССИВ: выбор CSV-архива аварий. */
-    private void showArchiveCsvPicker() {
-        AppLog.act("МАССИВ: Открыть архив CSV - выбор файла");
-        final List<ArchFile> files = listCsvArchiveFiles();
-        if (files.isEmpty()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("CSV-архивы не найдены")
-                    .setMessage("В папке Download/Monitor нет CSV-файлов архива аварий (кроме файлов массивов).\n"
-                            + "Выберите CSV-архив через проводник.")
-                    .setNeutralButton("Выбрать через проводник…", new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface d, int w) {
-                            launchArchiveCsvSaf();
-                        }
-                    })
-                    .setPositiveButton("OK", null)
-                    .show();
-            return;
-        }
-        String[] labels = new String[files.size()];
-        for (int i = 0; i < labels.length; i++) {
-            ArchFile f = files.get(i);
-            labels[i] = f.size > 0 ? f.name + " (" + (f.size / 1024) + " КБ)" : f.name;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Архив аварий CSV (Download/Monitor)")
-                .setItems(labels, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        loadArchiveCsvFile(files.get(w));
-                    }
-                })
-                .setNeutralButton("Выбрать через проводник…", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        launchArchiveCsvSaf();
-                    }
-                })
-                .setNegativeButton("Отмена", null)
-                .show();
-    }
-
-    private void launchArchiveCsvSaf() {
-        AppLog.act("МАССИВ: выбор CSV-архива аварий через проводник (SAF)");
-        Intent in = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        in.addCategory(Intent.CATEGORY_OPENABLE);
-        in.setType("*/*");
-        try {
-            startActivityForResult(in, REQ_ARCH_CSV);
-        } catch (Exception e) {
-            AppLog.e("FILE", "Не удалось открыть проводник файлов", e);
-            toast("Не удалось открыть выбор файла: " + e.getMessage());
-        }
-    }
-
     private List<ArchFile> listArrayFiles() {
         List<ArchFile> all = listMonitorFiles();
         List<ArchFile> arr = new ArrayList<ArchFile>();
         for (ArchFile f : all) {
             String low = f.name.toLowerCase(Locale.US);
             if (f.name.contains("_0110_") || f.name.contains("_0081_") || f.name.contains("_0082_")
-                    || low.contains("архив массива")) arr.add(f);
+                    || low.contains("архив массива") || isArrayCsvName(f.name) || isCsvArchiveName(f.name)) arr.add(f);
         }
         return arr.isEmpty() ? all : arr;
     }
 
-    /** Кнопка «Открыть массив» на странице МАССИВ: выбор файла массива на телефоне. */
+    /** Кнопка «Открыть массив» на странице МАССИВ: выбор файла массива или CSV-архива аварий. */
     private void showArrayFilePicker() {
         AppLog.act("МАССИВ: Открыть массив - выбор файла на телефоне");
         final List<ArchFile> files = listArrayFiles();
         if (files.isEmpty()) {
             new AlertDialog.Builder(this)
-                    .setTitle("Файлы массивов не найдены")
-                    .setMessage("В папке Download/Monitor нет файлов массивов («Архив массива - Массив ...xls»).\n"
+                    .setTitle("Файлы массивов и CSV-архивов не найдены")
+                    .setMessage("В папке Download/Monitor нет файлов массивов («Архив массива - Массив ...xls») "
+                            + "и CSV-архивов аварий.\n"
                             + "Скачайте массив кнопкой «Скачать массив» - он сохранится автоматически "
                             + "и появится здесь, или выберите файл через проводник.")
                     .setNeutralButton("Выбрать через проводник…", new DialogInterface.OnClickListener() {
@@ -1530,7 +1463,7 @@ public class MainActivity extends Activity implements CanLink.Events {
             labels[i] = f.size > 0 ? f.name + " (" + (f.size / 1024) + " КБ)" : f.name;
         }
         new AlertDialog.Builder(this)
-                .setTitle("Файл массива (Download/Monitor)")
+                .setTitle("Файл массива или CSV-архив (Download/Monitor)")
                 .setItems(labels, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
@@ -1710,61 +1643,6 @@ public class MainActivity extends Activity implements CanLink.Events {
                 .setView(box)
                 .setPositiveButton("Закрыть", null)
                 .show();
-    }
-
-    /** Кнопка «Открыть архив CSV» на странице МАССИВ: чтение CSV-архива аварий и показ таблицы. */
-    private void loadArchiveCsvFile(final ArchFile f) {
-        AppLog.act("МАССИВ: выбран CSV-архив аварий: " + f.name);
-        io.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    InputStream in;
-                    if (f.uri != null) in = getContentResolver().openInputStream(f.uri);
-                    else in = new FileInputStream(f.file);
-                    if (in == null) throw new Exception("не открыть файл");
-                    ByteArrayOutputStream o = new ByteArrayOutputStream();
-                    byte[] buf = new byte[16384];
-                    int n;
-                    while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
-                    in.close();
-                    byte[] data = o.toByteArray();
-                    List<String[]> rows;
-                    if (data.length >= 4 && (data[0] & 0xFF) == 0xD0 && (data[1] & 0xFF) == 0xCF) {
-                        rows = XlsReader.readSheet(data);
-                    } else {
-                        rows = Csv.parse(data);
-                    }
-                    if (rows.isEmpty()) throw new Exception("файл пустой");
-                    if (!isArchiveRows(rows)) {
-                        // Если выбран CSV/XLS массива (120x20, в т.ч. с дополнительными столбцами),
-                        // показываем его в графиках страницы МАССИВ, а не считаем ошибкой архива.
-                        double[][] matrix = ArrayFile.parseRows(rows);
-                        if (matrix != null) {
-                            showArrayFileLoaded(f, matrix, ArrayFile.parseExtraRows(rows));
-                            return;
-                        }
-                        throw new Exception("в файле нет шапки архива аварий (Номер, Источник, N массива аварии, ДД.ММ.ГГ, ЧЧ.ММ.СС, Перечень аварий) "
-                                + "и не найден массив 120x20");
-                    }
-                    final String nm = f.name;
-                    final List<String[]> showRows = rows;
-                    runOnUiThread(new Runnable() {
-                        @Override public void run() {
-                            showArchiveCsvDialog(nm, showRows);
-                        }
-                    });
-                    String s = "Архив аварий открыт: " + f.name + " (записей: " + (rows.size() - 1) + ")";
-                    toast(s);
-                    arrLog(s);
-                    AppLog.i("FILE", "МАССИВ: открыт CSV-архив аварий " + f.name + ", строк=" + rows.size());
-                } catch (Exception e) {
-                    AppLog.e("FILE", "МАССИВ: не удалось прочитать CSV-архив " + f.name, e);
-                    toast("Не удалось прочитать архив CSV: " + e.getMessage());
-                    arrLog("Не удалось прочитать архив CSV " + f.name + ": " + e.getMessage());
-                }
-            }
-        });
     }
 
     private void showArrayDialog(final ArchFile f, List<String[]> rows) {
@@ -3385,21 +3263,6 @@ public class MainActivity extends Activity implements CanLink.Events {
             }
             if (nm == null || nm.length() == 0) nm = u.getLastPathSegment() == null ? "архив" : u.getLastPathSegment();
             loadArchiveFile(new ArchFile(nm, u, null, 0));
-            return;
-        }
-        if (req == REQ_ARCH_CSV && res == RESULT_OK && data != null && data.getData() != null) {
-            Uri u = data.getData();
-            String nm = null;
-            Cursor c = null;
-            try {
-                c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
-                if (c != null && c.moveToFirst()) nm = c.getString(0);
-            } catch (Exception ignored) {
-            } finally {
-                if (c != null) c.close();
-            }
-            if (nm == null || nm.length() == 0) nm = u.getLastPathSegment() == null ? "архив.csv" : u.getLastPathSegment();
-            loadArchiveCsvFile(new ArchFile(nm, u, null, 0));
             return;
         }
         if (req == REQ_OPEN && res == RESULT_OK && data != null && data.getData() != null) {
