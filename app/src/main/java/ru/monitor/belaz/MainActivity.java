@@ -323,7 +323,8 @@ public class MainActivity extends Activity implements CanLink.Events {
     private volatile boolean linkIsBus = false;
     private volatile long lastRx = 0;
     private long connectAt = 0;
-    private boolean sendAllowed = false;
+    // Передача команд разрешена всегда по умолчанию; запретить можно вручную в МЕНЮ.
+    private boolean sendAllowed = true;
     private boolean controlsUnlocked = false;
     private int page = P_DRIVE;
     private int prevPage = P_DRIVE;
@@ -2397,7 +2398,7 @@ public class MainActivity extends Activity implements CanLink.Events {
                 e.getValue().setEnabled(controlsUnlocked);
             }
         }
-        toast(controlsUnlocked ? "Кнопки управления разблокированы. Передача по-прежнему требует разрешения в МЕНЮ."
+        toast(controlsUnlocked ? "Кнопки управления разблокированы. Передача команд разрешена по умолчанию (запрет - в МЕНЮ)."
                 : "Кнопки управления заблокированы");
     }
 
