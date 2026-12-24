@@ -90,7 +90,7 @@ public class MainActivity extends Activity implements CanLink.Events {
     private Ui.Abs win;
     private Ui.Abs[] pages = new Ui.Abs[4];
     private Ui.PanelV arrProg1, arrProg2, arrProgOsc, arrProgArch;
-    private Ui.ProgV arrBarArch, arrBarOsc;
+    private Ui.ProgV arrBarArch;
     private Ui.GraphStackV graphStack;
     private volatile boolean arrFileMode = false;   // графики показывают файл массива, а не живой поток CAN
     private String[] arrLiveNotes = new String[0];
@@ -689,10 +689,6 @@ public class MainActivity extends Activity implements CanLink.Events {
             }
         });
         root.addView(arrLockChk, new Ui.Abs.LP(232, 34, 260, 18));
-        arrBarOsc = new Ui.ProgV(this);
-        arrBarOsc.tp = Ui.textPaint(10, "MS Sans Serif", false, false);
-        // строка состояния (прогресс-бар) - вдвое короче
-        root.addView(arrBarOsc, new Ui.Abs.LP(8, 36, 215, 14));
 
         // Живые графики каналов Шапки - друг под другом, ниже компактной строки состояния;
         // под ними - сгруппированные по инверторам остальные функции из выпадающих списков.
@@ -3077,7 +3073,6 @@ public class MainActivity extends Activity implements CanLink.Events {
                     arrProgArch.setText(arr.percent(0x0120) + "%");
                 }
                 if (arrBarArch != null) arrBarArch.set(arr.percent(0x0120), "");
-                if (arrBarOsc != null) arrBarOsc.set(arr.percent(0x0110), "");
                 if (kabBarArch != null) kabBarArch.set(arr.percent(0x0120), "");
                 if (kabBarOsc != null) kabBarOsc.set(arr.percent(0x0110), "");
                 clockP.setText(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(now)));
