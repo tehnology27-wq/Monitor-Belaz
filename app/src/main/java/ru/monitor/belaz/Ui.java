@@ -16,6 +16,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 
@@ -1008,7 +1009,7 @@ final class Ui {
             cursorP.setStyle(Paint.Style.STROKE);
             cursorP.setStrokeWidth(1.5f);
             valBoxP.setStyle(Paint.Style.FILL);
-            valTp.setColor(0xFFFF8000);
+            valTp.setColor(0xFFFFFF00);
             noteP.setColor(0xFF808080);
             noteP.setTextAlign(Paint.Align.CENTER);
             headerTp.setColor(0xFF000080);
@@ -1101,8 +1102,9 @@ final class Ui {
                     descLines[i] = new String[0];
                 }
             }
-            // 4 px слева + 6 px справа; одна и та же колонка для всех строк - графики выровнены по вертикали
-            labelW = Math.max(60, (int) Math.ceil(need) + 10);
+            // 4 px слева; ширина колонки надписей - по самой широкой надписи.
+            // Поля всех графиков начинаются правее на 5 мм от края надписей и выровнены по вертикали.
+            labelW = Math.max(4, (int) Math.ceil(need) + 4);
             data.clear();
             for (int i = 0; i < n; i++) data.add(new ArrayList<Double>());
             invalidate();
@@ -1179,12 +1181,29 @@ final class Ui {
             invalidate();
         }
 
+        /** Перевод миллиметров экрана в координаты формы (с учётом масштаба ZoomFrame). */
+        private float mmToLocal(float mm) {
+            float px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_MM, mm,
+                    getResources().getDisplayMetrics());
+            float k = 1f;
+            ViewParent p = getParent();
+            while (p instanceof View) {
+                k *= ((View) p).getScaleX();
+                p = p.getParent();
+            }
+            if (k <= 0.0001f) k = 1f;
+            return px / k;
+        }
+
         private float graphX() {
-            return labelW + 6;
+            return labelW + mmToLocal(5f);
         }
 
         private float graphW(int w) {
-            float gx = graphX();
+            return graphW(w, graphX());
+        }
+
+        private float graphW(int w, float gx) {
             float gw = w - gx - 6;
             if (gw < 10) gw = Math.max(10, w - gx - 2);
             return gw;
@@ -1247,6 +1266,9 @@ final class Ui {
             p_fill(c, w, h);
             float lh1 = tp1.getFontMetrics().descent - tp1.getFontMetrics().ascent;
             float lh2 = tp2.getFontMetrics().descent - tp2.getFontMetrics().ascent;
+            float gx = graphX();
+            float gw = graphW(w, gx);
+            float valGap = selSlot >= 0 ? mmToLocal(3f) : 0f;
             for (int i = 0; i < labels.length; i++) {
                 float y = rowTops[i] - off;
                 float rh = rowHeights[i];
@@ -1261,22 +1283,23 @@ final class Ui {
                     continue;
                 }
                 // область графика: одна высота (176 px) и одна левая граница для всех строк
-                float gx = graphX();
-                float gw = graphW(w);
                 float gt = y + 4;
                 float gh = GRAPH_H;
-                // подпись: жирная первая строка остаётся, остальной текст разбит на 3 строки
-                float ty = gt + 4;
-                drawText(c, tp1, titles[i], 4, ty, labelW - 6, ty + lh1, 0);
+                // подпись: жирная первая строка остаётся, остальной текст разбит на 3 строки;
+                // весь блок надписи выравнивается по середине высоты графика
                 String[] dl = i < descLines.length ? descLines[i] : null;
-                if (dl != null && dl.length > 0) {
+                int nd = dl == null ? 0 : dl.length;
+                float blockH = lh1 + (nd > 0 ? 3 + lh2 * nd : 0);
+                float ty = gt + (gh - blockH) / 2f;
+                drawText(c, tp1, titles[i], 4, ty, labelW, ty + lh1, 0);
+                if (nd > 0) {
                     StringBuilder sb = new StringBuilder();
-                    for (int k = 0; k < dl.length; k++) {
+                    for (int k = 0; k < nd; k++) {
                         if (k > 0) sb.append('\n');
                         sb.append(dl[k]);
                     }
                     float dy = ty + lh1 + 3;
-                    drawText(c, tp2, sb.toString(), 4, dy, labelW - 6, dy + lh2 * dl.length, 0);
+                    drawText(c, tp2, sb.toString(), 4, dy, labelW, dy + lh2 * nd, 0);
                 }
                 fillP.setColor(WHITE);
                 c.drawRect(gx, gt, gx + gw, gt + gh, fillP);
@@ -1326,7 +1349,9 @@ final class Ui {
                     float bw = valTp.measureText(txt) + 8;
                     if (bw < 18) bw = 18;
                     float bh = 15;
-                    float bx = vx - bw / 2f;
+                    // прямоугольник со значением - справа от вертикальной линии с зазором 3 мм
+                    float bx = vx + valGap;
+                    if (bx + bw > gx + gw) bx = vx - valGap - bw;
                     if (bx < gx) bx = gx;
                     if (bx + bw > gx + gw) bx = gx + gw - bw;
                     float by = gt + 1;

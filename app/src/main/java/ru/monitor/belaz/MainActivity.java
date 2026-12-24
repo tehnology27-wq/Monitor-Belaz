@@ -702,8 +702,9 @@ public class MainActivity extends Activity implements CanLink.Events {
         arrLiveNotes = new String[ARR_TOTAL_ROWS];
         arrFileNotes = new String[ARR_TOTAL_ROWS];
         for (int i = 0; i < ARR_CH_NAMES.length; i++) {
+            // У первых 20 графиков не дублируем принадлежность инвертору в описании.
             glabels[i] = String.format(Locale.US, "%02d %s\n%s", i + 1, ARR_CH_NAMES[i],
-                    arrLabelDesc(ARR_CH_DESCS[i], Telemetry.LEFT));
+                    ARR_CH_DESCS[i]);
             if (ARR_CH_SRC[i] == null) arrLiveNotes[i] = "нет канала в CAN (есть только в файле массива)";
         }
         gheaders[ARR_LEFT_HDR_ROW] = true;
