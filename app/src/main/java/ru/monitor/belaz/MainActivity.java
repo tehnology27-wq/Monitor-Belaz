@@ -109,22 +109,14 @@ public class MainActivity extends Activity implements CanLink.Events {
     // Каналы Шапки.xls (обозначение и наименование - из этого файла, лист «Лист1»)
     private static final String[] ARR_CH_NAMES = {"G_Period", "Udnew", "Ugen", "Um_", "Iqots", "nU", "Var", "AbsEz",
             "Iq1z", "Iq1", "Idz", "Id", "Iza", "Ia1", "Ib1", "UUd_", "UUq_", "Ed", "UUA_", "tUUA"};
-    private static final String[] ARR_CH_DESCS = {
-            "Полупериод напряжения 3-й гармоники", "Напряжение в звене постоянного тока",
-            "Напряжение генератора (выпрямленное)", "Степень перемодуляции",
-            "Уставка (max.значение) моментообразующего тока Iq", "Скорость", "Степень открывания чопперов",
-            "Задание модуля ЭДС", "Задание моментообразующего тока", "Моментообразующий ток",
-            "Задание намагничивающего тока", "Намагничивающий ток", "Задание тока фазы А", "Ток фазы А", "Ток фазы B",
-            "d-составляющяя напряжения статора", "q-составляющяя напряжения статора",
-            "Ошибка ориентации координатного преобразователя", "Первая гармоника напряжения фазы А",
-            "Управление ШИМ фазы А"};
+    private static final String[] ARR_CH_DESCS = ArrayCapture.DESCS;
     // Источник живого значения канала: ключ Telemetry.SRC и суффикс кадра левого инвертора (null - живой источник не найден)
     private static final String[] ARR_CH_SRC = {"G_PERIOD", "Udz", "Ugen", null, null, "nU", null, "AbsEz",
             "Iq1z", "Iq1", "Idz", "Id", "Iza", "Ia1", "Ib1", "UUd_", "UUq_", null, null, null};
     private static final int[] ARR_CH_SUFFIX = {0x1000, 0x1000, 0x1000, 0, 0, 0x2000, 0, 0x3000,
             0x2000, 0x4000, 0x3000, 0x4000, 0x6000, 0x5000, 0x5000, 0x4000, 0x3000, 0, 0, 0};
 
-    /** Функция из выпадающего списка инвертора (ComboBoxLV1..6 / ComboBoxRV1..6), которой нет среди 20 графиков выше.
+    /** Функция из выпадающего списка инвертора (ComboBoxLV1..6 / ComboBoxRV1..6).
      *  src - ключ Telemetry.SRC (null - живого канала CAN нет), suffix - суффикс кадра, side - инвертор. */
     private static final class ArrExtraCh {
         final int listNo;
@@ -133,15 +125,40 @@ public class MainActivity extends Activity implements CanLink.Events {
         final String src;
         final int suffix;
         final int side;
+        final String unit;
 
-        ArrExtraCh(int listNo, String name, String desc, String src, int suffix, int side) {
+        ArrExtraCh(int listNo, String name, String desc, String src, int suffix, int side, String unit) {
             this.listNo = listNo;
             this.name = name;
             this.desc = desc;
             this.src = src;
             this.suffix = suffix;
             this.side = side;
+            this.unit = unit;
         }
+    }
+
+    private static final String ARR_LEFT_TAG = "1-й инвертор";
+    private static final String ARR_RIGHT_TAG = "2-й инвертор";
+    private static final String ARR_EXTRA_LEFT_SHEET = "Левый инвертор";
+    private static final String ARR_EXTRA_RIGHT_SHEET = "Правый инвертор";
+
+    private static String arrSideTag(int side) {
+        return side == Telemetry.LEFT ? ARR_LEFT_TAG : ARR_RIGHT_TAG;
+    }
+
+    private static String arrLabelDesc(String desc, int side) {
+        return desc + " (" + arrSideTag(side) + ")";
+    }
+
+    /** Пояснение с единицами измерения (если их ещё нет в тексте). */
+    private static String arrDescWithUnit(String desc, String unit) {
+        if (unit == null || unit.length() == 0 || desc.indexOf(unit) >= 0) return desc;
+        return desc + " (" + unit + ")";
+    }
+
+    private static String arrExtraFullDesc(ArrExtraCh ch) {
+        return arrDescWithUnit(ch.desc, ch.unit);
     }
 
     // Списки переменных из форм левого/правого инвертора (ComboBoxLV1..6 / ComboBoxRV1..6).
@@ -149,50 +166,85 @@ public class MainActivity extends Activity implements CanLink.Events {
     // 5.10 «Расшифровка массива данных»). Для Ic1, Ia1.2/Ib1.2/Ic1.2 и Ucr3 в документации точных
     // формулировок нет - они явно помечены как предположительные / не описанные.
     private static final ArrExtraCh[] ARR_EXTRA_LEFT = {
+            new ArrExtraCh(1, "G_PERIOD", "Полупериод напряжения 3-й гармоники",
+                    "G_PERIOD", 0x1000, Telemetry.LEFT, "об/мин"),
             new ArrExtraCh(2, "Ud2", "Напряжение на шинах звена постоянного тока (В)",
-                    "Ud2", 0x4000, Telemetry.LEFT),
+                    "Ud2", 0x4000, Telemetry.LEFT, "В"),
             new ArrExtraCh(3, "Udz", "Задание напряжения на шинах звена постоянного тока (маш. ед.)",
-                    "Udz", 0x1000, Telemetry.LEFT),
-            new ArrExtraCh(4, "Igen", "Ток генератора (А)", "Igen", 0x1000, Telemetry.LEFT),
+                    "Udz", 0x1000, Telemetry.LEFT, "маш. ед."),
+            new ArrExtraCh(4, "Igen", "Ток генератора (А)", "Igen", 0x1000, Telemetry.LEFT, "А"),
+            new ArrExtraCh(5, "nU", "Скорость", "nU", 0x2000, Telemetry.LEFT, "км/ч"),
+            new ArrExtraCh(6, "AbsEz", "Задание модуля ЭДС", "AbsEz", 0x3000, Telemetry.LEFT, "маш. ед."),
+            new ArrExtraCh(7, "Iq1z", "Задание моментообразующего тока", "Iq1z", 0x2000, Telemetry.LEFT, "А"),
+            new ArrExtraCh(8, "Iq1", "Моментообразующий ток", "Iq1", 0x4000, Telemetry.LEFT, "маш. ед."),
+            new ArrExtraCh(9, "Idz", "Задание намагничивающего тока", "Idz", 0x3000, Telemetry.LEFT, "А"),
+            new ArrExtraCh(10, "Id", "Намагничивающий ток", "Id", 0x4000, Telemetry.LEFT, "маш. ед."),
+            new ArrExtraCh(11, "Iza", "Задание тока фазы А", "Iza", 0x6000, Telemetry.LEFT, "маш. ед."),
+            new ArrExtraCh(12, "Ia1", "Ток фазы А", "Ia1", 0x5000, Telemetry.LEFT, "маш. ед."),
+            new ArrExtraCh(13, "Ib1", "Ток фазы B", "Ib1", 0x5000, Telemetry.LEFT, "маш. ед."),
             new ArrExtraCh(14, "Ic1", "Ток фазы C тягового двигателя (предположительно, по аналогии с Ia1 и Ib1)",
-                    null, 0, Telemetry.LEFT),
-            new ArrExtraCh(17, "Ia1.2", "Ток фазы A второго инвертора (предположительно; в диагностике — Ia2)",
-                    null, 0, Telemetry.LEFT),
-            new ArrExtraCh(18, "Ib1.2", "Ток фазы B второго инвертора (предположительно; в диагностике — Ib2)",
-                    null, 0, Telemetry.LEFT),
-            new ArrExtraCh(19, "Ic1.2", "Ток фазы C второго инвертора (предположительно; в диагностике — Ic2)",
-                    null, 0, Telemetry.LEFT),
+                    null, 0, Telemetry.LEFT, "А"),
+            new ArrExtraCh(15, "UUd_", "d-составляющяя напряжения статора",
+                    "UUd_", 0x4000, Telemetry.LEFT, "маш. ед."),
+            new ArrExtraCh(16, "UUq_", "q-составляющяя напряжения статора",
+                    "UUq_", 0x3000, Telemetry.LEFT, "маш. ед."),
+            new ArrExtraCh(17, "Ia1.2", "Ток фазы A (предположительно; обозначение Ia1.2, в диагностике — Ia2)",
+                    null, 0, Telemetry.LEFT, "А"),
+            new ArrExtraCh(18, "Ib1.2", "Ток фазы B (предположительно; обозначение Ib1.2, в диагностике — Ib2)",
+                    null, 0, Telemetry.LEFT, "А"),
+            new ArrExtraCh(19, "Ic1.2", "Ток фазы C (предположительно; обозначение Ic1.2, в диагностике — Ic2)",
+                    null, 0, Telemetry.LEFT, "А"),
             new ArrExtraCh(20, "Ui", "Интегральная сумма (маш. ед., для работы регулятора положения)",
-                    "Ui", 0x2000, Telemetry.LEFT),
+                    "Ui", 0x2000, Telemetry.LEFT, "маш. ед."),
             new ArrExtraCh(21, "Ucr3", "Напряжение Ucr3 (маш. ед.; описание в документации не найдено)",
-                    "Ucr3", 0x7000, Telemetry.LEFT),
+                    "Ucr3", 0x7000, Telemetry.LEFT, "маш. ед."),
             new ArrExtraCh(22, "Uz", "Напряжение задания (маш. ед., для работы регулятора положения)",
-                    "Uz", 0x2000, Telemetry.LEFT),
-            new ArrExtraCh(23, "Psi2", "Потокосцепление ротора (маш. ед.)", "Psi2", 0x3000, Telemetry.LEFT),
+                    "Uz", 0x2000, Telemetry.LEFT, "маш. ед."),
+            new ArrExtraCh(23, "Psi2", "Потокосцепление ротора (маш. ед.)",
+                    "Psi2", 0x3000, Telemetry.LEFT, "маш. ед."),
             new ArrExtraCh(24, "T3", "Развёртка координатного преобразователя (контроль канала измерения скорости, маш. ед.)",
-                    "T3", 0x5000, Telemetry.LEFT),
+                    "T3", 0x5000, Telemetry.LEFT, "маш. ед."),
     };
     private static final ArrExtraCh[] ARR_EXTRA_RIGHT = {
+            new ArrExtraCh(1, "G_PERIOD", "Полупериод напряжения 3-й гармоники",
+                    "G_PERIOD", 0x1000, Telemetry.RIGHT, "об/мин"),
             new ArrExtraCh(2, "Ud2", "Напряжение на шинах звена постоянного тока (В)",
-                    "Ud2", 0x4000, Telemetry.RIGHT),
-            new ArrExtraCh(4, "Igen", "Ток генератора (А)", "Igen", 0x1000, Telemetry.RIGHT),
+                    "Ud2", 0x4000, Telemetry.RIGHT, "В"),
+            new ArrExtraCh(3, "Ugen", "Напряжение генератора (выпрямленное)",
+                    "Ugen", 0x1000, Telemetry.RIGHT, "В"),
+            new ArrExtraCh(4, "Igen", "Ток генератора (А)",
+                    null, 0, Telemetry.RIGHT, "А"),
+            new ArrExtraCh(5, "nU", "Скорость", "nU", 0x2000, Telemetry.RIGHT, "км/ч"),
+            new ArrExtraCh(6, "AbsEz", "Задание модуля ЭДС", "AbsEz", 0x3000, Telemetry.RIGHT, "маш. ед."),
+            new ArrExtraCh(7, "Iq1z", "Задание моментообразующего тока", "Iq1z", 0x2000, Telemetry.RIGHT, "А"),
+            new ArrExtraCh(8, "Iq1", "Моментообразующий ток", "Iq1", 0x4000, Telemetry.RIGHT, "маш. ед."),
+            new ArrExtraCh(9, "Idz", "Задание намагничивающего тока", "Idz", 0x3000, Telemetry.RIGHT, "А"),
+            new ArrExtraCh(10, "Id", "Намагничивающий ток", "Id", 0x4000, Telemetry.RIGHT, "маш. ед."),
+            new ArrExtraCh(11, "Iza", "Задание тока фазы А", "Iza", 0x6000, Telemetry.RIGHT, "маш. ед."),
+            new ArrExtraCh(12, "Ia1", "Ток фазы А", "Ia1", 0x5000, Telemetry.RIGHT, "маш. ед."),
+            new ArrExtraCh(13, "Ib1", "Ток фазы B", "Ib1", 0x5000, Telemetry.RIGHT, "маш. ед."),
             new ArrExtraCh(14, "Ic1", "Ток фазы C тягового двигателя (предположительно, по аналогии с Ia1 и Ib1)",
-                    null, 0, Telemetry.RIGHT),
-            new ArrExtraCh(17, "Ia1.2", "Ток фазы A второго инвертора (предположительно; в диагностике — Ia2)",
-                    null, 0, Telemetry.RIGHT),
-            new ArrExtraCh(18, "Ib1.2", "Ток фазы B второго инвертора (предположительно; в диагностике — Ib2)",
-                    null, 0, Telemetry.RIGHT),
-            new ArrExtraCh(19, "Ic1.2", "Ток фазы C второго инвертора (предположительно; в диагностике — Ic2)",
-                    null, 0, Telemetry.RIGHT),
+                    null, 0, Telemetry.RIGHT, "А"),
+            new ArrExtraCh(15, "UUd_", "d-составляющяя напряжения статора",
+                    "UUd_", 0x4000, Telemetry.RIGHT, "маш. ед."),
+            new ArrExtraCh(16, "UUq_", "q-составляющяя напряжения статора",
+                    "UUq_", 0x3000, Telemetry.RIGHT, "маш. ед."),
+            new ArrExtraCh(17, "Ia1.2", "Ток фазы A (предположительно; обозначение Ia1.2, в диагностике — Ia2)",
+                    null, 0, Telemetry.RIGHT, "А"),
+            new ArrExtraCh(18, "Ib1.2", "Ток фазы B (предположительно; обозначение Ib1.2, в диагностике — Ib2)",
+                    null, 0, Telemetry.RIGHT, "А"),
+            new ArrExtraCh(19, "Ic1.2", "Ток фазы C (предположительно; обозначение Ic1.2, в диагностике — Ic2)",
+                    null, 0, Telemetry.RIGHT, "А"),
             new ArrExtraCh(20, "Ivg", "Ток возбуждения генератора (маш. ед.)",
-                    "Ivg", 0x1000, Telemetry.RIGHT),
+                    "Ivg", 0x1000, Telemetry.RIGHT, "маш. ед."),
             new ArrExtraCh(21, "Ucr3", "Напряжение Ucr3 (маш. ед.; описание в документации не найдено)",
-                    "Ucr3", 0x7000, Telemetry.RIGHT),
+                    "Ucr3", 0x7000, Telemetry.RIGHT, "маш. ед."),
             new ArrExtraCh(22, "URvg", "Выход регулятора возбуждения генератора (маш. ед.; G_Period/2 — открытие, G_Period−100 — закрытие)",
-                    "URvg", 0x6000, Telemetry.RIGHT),
-            new ArrExtraCh(23, "Psi2", "Потокосцепление ротора (маш. ед.)", "Psi2", 0x3000, Telemetry.RIGHT),
+                    "URvg", 0x6000, Telemetry.RIGHT, "маш. ед."),
+            new ArrExtraCh(23, "Psi2", "Потокосцепление ротора (маш. ед.)",
+                    "Psi2", 0x3000, Telemetry.RIGHT, "маш. ед."),
             new ArrExtraCh(24, "T3", "Развёртка координатного преобразователя (контроль канала измерения скорости, маш. ед.)",
-                    "T3", 0x5000, Telemetry.RIGHT),
+                    "T3", 0x5000, Telemetry.RIGHT, "маш. ед."),
     };
     private static final int ARR_LEFT_HDR_ROW = ARR_CH_NAMES.length;
     private static final int ARR_LEFT_FIRST_ROW = ARR_LEFT_HDR_ROW + 1;
@@ -652,38 +704,48 @@ public class MainActivity extends Activity implements CanLink.Events {
         arrLiveNotes = new String[ARR_TOTAL_ROWS];
         arrFileNotes = new String[ARR_TOTAL_ROWS];
         for (int i = 0; i < ARR_CH_NAMES.length; i++) {
-            glabels[i] = String.format(Locale.US, "%02d %s\n%s", i + 1, ARR_CH_NAMES[i], ARR_CH_DESCS[i]);
+            glabels[i] = String.format(Locale.US, "%02d %s\n%s", i + 1, ARR_CH_NAMES[i],
+                    arrLabelDesc(ARR_CH_DESCS[i], Telemetry.LEFT));
             if (ARR_CH_SRC[i] == null) arrLiveNotes[i] = "нет канала в CAN (есть только в файле массива)";
         }
         gheaders[ARR_LEFT_HDR_ROW] = true;
-        glabels[ARR_LEFT_HDR_ROW] = "Левый инвертор (ИНВ1) — функции списка, которых нет в 20 графиках выше";
+        glabels[ARR_LEFT_HDR_ROW] = "Левый инвертор (1-й инвертор) — все 24 переменные списка";
         for (int k = 0; k < ARR_EXTRA_LEFT.length; k++) {
             int row = ARR_LEFT_FIRST_ROW + k;
             ArrExtraCh ch = ARR_EXTRA_LEFT[k];
-            glabels[row] = String.format(Locale.US, "%02d %s\n%s", ch.listNo, ch.name, ch.desc);
+            glabels[row] = String.format(Locale.US, "%02d %s\n%s", ch.listNo, ch.name,
+                    arrLabelDesc(arrExtraFullDesc(ch), ch.side));
             if (ch.src == null) {
                 arrLiveNotes[row] = "нет канала в CAN (функция есть только в списке инвертора)";
                 arrFileNotes[row] = "нет канала в CAN и нет данных в файле массива";
             } else {
-                arrFileNotes[row] = "нет данных в файле массива (только живой CAN)";
+                arrFileNotes[row] = "нет данных в файле массива для этой переменной";
             }
         }
         gheaders[ARR_RIGHT_HDR_ROW] = true;
-        glabels[ARR_RIGHT_HDR_ROW] = "Правый инвертор (ИНВ2) — функции списка, которых нет в 20 графиках выше";
+        glabels[ARR_RIGHT_HDR_ROW] = "Правый инвертор (2-й инвертор) — все 24 переменные списка";
         for (int k = 0; k < ARR_EXTRA_RIGHT.length; k++) {
             int row = ARR_RIGHT_FIRST_ROW + k;
             ArrExtraCh ch = ARR_EXTRA_RIGHT[k];
-            glabels[row] = String.format(Locale.US, "%02d %s\n%s", ch.listNo, ch.name, ch.desc);
+            glabels[row] = String.format(Locale.US, "%02d %s\n%s", ch.listNo, ch.name,
+                    arrLabelDesc(arrExtraFullDesc(ch), ch.side));
             if (ch.src == null) {
                 arrLiveNotes[row] = "нет канала в CAN (функция есть только в списке инвертора)";
                 arrFileNotes[row] = "нет канала в CAN и нет данных в файле массива";
             } else {
-                arrFileNotes[row] = "нет данных в файле массива (только живой CAN)";
+                arrFileNotes[row] = "нет данных в файле массива для этой переменной";
             }
         }
         graphStack.setLabels(glabels, gheaders);
         graphStack.setEmptyNotes(arrLiveNotes);
         root.addView(graphStack, new Ui.Abs.LP(10, 55, 886, 549));
+
+        // При сохранении массива дополняем XLS листами со всеми переменными обоих инверторов.
+        arr.setExtraProvider(new ArrayCapture.ExtraProvider() {
+            @Override public List<Xls.Sheet> arrayExtraSheets() {
+                return buildArrExtraSheets();
+            }
+        });
 
         // Вертикальный свайп по свободным областям страницы (вне полей графиков и кнопок)
         // тоже прокручивает список графиков.
@@ -704,6 +766,66 @@ public class MainActivity extends Activity implements CanLink.Events {
                 return true;
             }
         });
+    }
+
+    /** Дополнительные листы файла массива: по листу на инвертор, все 24 переменные списка.
+     *  1-я строка - обозначения переменных, 2-я - пояснения, 3-я и далее - накопленные точки графиков. */
+    private List<Xls.Sheet> buildArrExtraSheets() {
+        Ui.GraphStackV g = graphStack;
+        List<List<Double>> snap = g == null ? null : g.snapshotData();
+        List<Xls.Sheet> out = new ArrayList<Xls.Sheet>();
+        out.add(buildArrExtraSheet(ARR_EXTRA_LEFT_SHEET, ARR_EXTRA_LEFT, ARR_LEFT_FIRST_ROW, snap));
+        out.add(buildArrExtraSheet(ARR_EXTRA_RIGHT_SHEET, ARR_EXTRA_RIGHT, ARR_RIGHT_FIRST_ROW, snap));
+        return out;
+    }
+
+    private static Xls.Sheet buildArrExtraSheet(String sheetName, ArrExtraCh[] list, int firstRow,
+                                                List<List<Double>> snap) {
+        Xls.Sheet sh = new Xls.Sheet(sheetName);
+        Object[] head = new Object[list.length];
+        Object[] desc = new Object[list.length];
+        List<List<Double>> series = new ArrayList<List<Double>>();
+        int max = 0;
+        for (int k = 0; k < list.length; k++) {
+            ArrExtraCh ch = list[k];
+            head[k] = ch.name;
+            desc[k] = arrLabelDesc(arrExtraFullDesc(ch), ch.side);
+            List<Double> s = (snap != null && firstRow + k < snap.size()) ? snap.get(firstRow + k) : null;
+            series.add(s);
+            if (s != null && s.size() > max) max = s.size();
+        }
+        sh.add(head);
+        sh.add(desc);
+        int lim = Math.min(ArrayCapture.ROWS, max);
+        for (int r = 0; r < lim; r++) {
+            Object[] row = new Object[list.length];
+            for (int k = 0; k < list.length; k++) {
+                List<Double> s = series.get(k);
+                row[k] = (s != null && r < s.size()) ? s.get(r) : "";
+            }
+            sh.add(row);
+        }
+        return sh;
+    }
+
+    /** Показать в графиках МАССИВ данные из открытого файла: верхние 20 каналов и, если есть,
+     *  сохранённые листы обоих инверторов (сопоставление по обозначению переменной). */
+    private void showArrFileData(double[][] matrix, ArrayFile.Extra extra) {
+        if (graphStack == null) return;
+        graphStack.setEmptyNotes(arrFileNotes);
+        graphStack.setMatrix(matrix);
+        if (extra != null) {
+            showArrFileSide(extra.left, ARR_EXTRA_LEFT, ARR_LEFT_FIRST_ROW);
+            showArrFileSide(extra.right, ARR_EXTRA_RIGHT, ARR_RIGHT_FIRST_ROW);
+        }
+    }
+
+    private void showArrFileSide(Map<String, List<Double>> map, ArrExtraCh[] list, int firstRow) {
+        if (map == null || map.isEmpty()) return;
+        for (int k = 0; k < list.length; k++) {
+            List<Double> vals = ArrayFile.findSeries(map, list[k].name);
+            if (vals != null) graphStack.setRowSeries(firstRow + k, vals);
+        }
     }
 
     // ------------------------------------------------------------------ Старт/Стоп: графики и запись текущих показаний
@@ -1470,6 +1592,7 @@ public class MainActivity extends Activity implements CanLink.Events {
                     final boolean xls = data.length >= 4 && (data[0] & 0xFF) == 0xD0 && (data[1] & 0xFF) == 0xCF;
                     List<String[]> rows = null;
                     double[][] matrix = null;
+                    ArrayFile.Extra extra = null;
                     if (xls) {
                         Map<String, List<String[]>> sheets = XlsReader.readSheets(data);
                         if (sheets.isEmpty()) throw new Exception("в XLS не найдены листы");
@@ -1485,7 +1608,8 @@ public class MainActivity extends Activity implements CanLink.Events {
                             rows = main;
                         } else {
                             matrix = ArrayFile.parseXlsSheets(sheets);
-                            if (matrix == null) rows = main;
+                            if (matrix != null) extra = ArrayFile.parseExtraSheets(sheets);
+                            else rows = main;
                         }
                     } else {
                         rows = parseTextArchive(data);
@@ -1496,20 +1620,21 @@ public class MainActivity extends Activity implements CanLink.Events {
                     }
                     if (matrix != null) {
                         final double[][] showM = matrix;
+                        final ArrayFile.Extra showExtra = extra;
                         arrFileMode = true;
                         runOnUiThread(new Runnable() {
                             @Override public void run() {
                                 if (recOn) stopCurrentReadings();
-                                if (graphStack != null) {
-                                    graphStack.setEmptyNotes(arrFileNotes);
-                                    graphStack.setMatrix(showM);
-                                }
+                                showArrFileData(showM, showExtra);
                             }
                         });
-                        String s = "Массив открыт: " + f.name + " (120x20) - графики построены по данным файла";
+                        boolean hasExtra = showExtra != null;
+                        String s = "Массив открыт: " + f.name + " (120x20) - графики построены по данным файла"
+                                + (hasExtra ? ", включая графики инверторов" : "");
                         toast(s);
                         arrLog(s);
-                        AppLog.i("FILE", "открыт массив из файла " + f.name + " - 120x20 показаны в графиках");
+                        AppLog.i("FILE", "открыт массив из файла " + f.name
+                                + " - показаны данные файла" + (hasExtra ? " (с листами инверторов)" : ""));
                         return;
                     }
                     if (rows == null || rows.isEmpty()) throw new Exception("файл пустой");
@@ -2949,9 +3074,13 @@ public class MainActivity extends Activity implements CanLink.Events {
         return ArrayCapture.graphPhysical(i, raw.doubleValue());
     }
 
-    /** Живое значение функции из списка инвертора (доп. графики внизу МАССИВ). */
+    /** Живое значение функции из списка инвертора (графики обоих инверторов на странице МАССИВ). */
     private Double arrExtraValue(ArrExtraCh ch) {
         if (ch == null || ch.src == null) return null;
+        if ("G_PERIOD".equals(ch.src)) {
+            Double raw = tel.value(ch.src, ch.side, true);
+            if (raw == null || raw.doubleValue() <= 0) return null;
+        }
         return tel.value(ch.src, ch.side, false);
     }
 

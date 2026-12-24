@@ -1040,6 +1040,33 @@ final class Ui {
             invalidate();
         }
 
+        /** Копия накопленных кривых всех строк (для сохранения массивов в файл). */
+        List<List<Double>> snapshotData() {
+            List<List<Double>> out = new ArrayList<List<Double>>();
+            synchronized (data) {
+                for (List<Double> b : data) out.add(new ArrayList<Double>(b));
+            }
+            return out;
+        }
+
+        /** Загрузить сохранённую серию в строку графика (доп. листы файла массива). */
+        void setRowSeries(int ch, List<Double> values) {
+            if (ch < 0 || ch >= data.size()) return;
+            if (ch < headerRows.length && headerRows[ch]) return;
+            synchronized (data) {
+                List<Double> b = data.get(ch);
+                b.clear();
+                if (values != null) {
+                    int lim = Math.min(MAX_POINTS, values.size());
+                    for (int i = 0; i < lim; i++) {
+                        Double v = values.get(i);
+                        if (v != null) b.add(v);
+                    }
+                }
+            }
+            invalidate();
+        }
+
         void setLabels(String[] l) {
             setLabels(l, null);
         }

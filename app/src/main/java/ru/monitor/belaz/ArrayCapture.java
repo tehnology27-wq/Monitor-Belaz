@@ -52,7 +52,23 @@ final class ArrayCapture {
     static final String[] NAMES = {"G_Period", "Udnew", "Ugen", "Um_", "Iqots", "nU", "Var", "AbsEz", "Iq1z", "Iq1",
             "Idz", "Id", "Iza", "Ia1", "Ib1", "UUd_", "UUq_", "Ed", "UUA_", "tUUA"};
     static final String[] UNITS = {"об/мин", "В", "В", "", "", "", "", "", "А", "А", "А", "А", "А", "А", "А", "В", "В", "", "В", ""};
+    /** Пояснения каналов Шапки.xls (первый инвертор) для второй строки листа «Именованный». */
+    static final String[] DESCS = {
+            "Полупериод напряжения 3-й гармоники", "Напряжение в звене постоянного тока",
+            "Напряжение генератора (выпрямленное)", "Степень перемодуляции",
+            "Уставка (max.значение) моментообразующего тока Iq", "Скорость", "Степень открывания чопперов",
+            "Задание модуля ЭДС", "Задание моментообразующего тока", "Моментообразующий ток",
+            "Задание намагничивающего тока", "Намагничивающий ток", "Задание тока фазы А", "Ток фазы А", "Ток фазы B",
+            "d-составляющяя напряжения статора", "q-составляющяя напряжения статора",
+            "Ошибка ориентации координатного преобразователя", "Первая гармоника напряжения фазы А",
+            "Управление ШИМ фазы А"};
     private static final double[] DIV = {-1, 4.096, 4.096, 0, 0, 0, 0, 0, 2.8, 2.8, 2.8, 2.8, 2.8, 2.8, 2.8, 6.6667, 6.6667, 0, 6.6667, 0};
+
+    /** Дополнительные листы для файла массива: все переменные списков инверторов. */
+    interface ExtraProvider {
+        List<Xls.Sheet> arrayExtraSheets();
+    }
+    private ExtraProvider extraProvider;
 
     private final Map<Integer, Burst> cur = new HashMap<Integer, Burst>();
     private int serial = 0;
@@ -176,6 +192,11 @@ final class ArrayCapture {
     /** Номер осциллограммы (1..6), выбранный в «Ввод запроса» / «Скачать массив». */
     synchronized void setOscillogramNumber(int n) {
         requestedOscN = n;
+    }
+
+    /** Поставщик дополнительных листов (все переменные обоих инверторов) для сохраняемого массива. */
+    synchronized void setExtraProvider(ExtraProvider p) {
+        extraProvider = p;
     }
 
     private static String fileStamp(long t) {
@@ -306,12 +327,36 @@ final class ArrayCapture {
             for (int r = 0; r < ROWS; r++) System.arraycopy(m[r], 0, lastOscMatrix[r], 0, COLS);
             lastOscBase = arrName.substring(0, arrName.length() - 4);
         }
-        out.add(new Out(arrName, arrayXls(m), b.cls));
+        List<Xls.Sheet> extra = extraProvider == null ? null : extraProvider.arrayExtraSheets();
+        out.add(new Out(arrName, arrayXls(m, extra), b.cls));
     }
 
-    /** Массив 120x20 в XLS: лист «Массив» (сырые слова) и «Именованный» (имена, единицы, значения в единицах). */
+    /** Массив 120x20 в XLS: листы с шапкой (1-я строка - обозначение, 2-я - пояснение,
+     *  3-я и далее - данные) и лист «Массив» с сырыми словами. */
     static byte[] arrayXls(int[][] m) {
+        return arrayXls(m, null);
+    }
+
+    static byte[] arrayXls(int[][] m, List<Xls.Sheet> extraSheets) {
         List<Xls.Sheet> sheets = new ArrayList<Xls.Sheet>();
+        Xls.Sheet named = new Xls.Sheet("Именованный");
+        Object[] head = new Object[COLS];
+        Object[] desc = new Object[COLS];
+        for (int c = 0; c < COLS; c++) {
+            head[c] = NAMES[c];
+            desc[c] = namedDescription(c);
+        }
+        named.add(head);
+        named.add(desc);
+        for (int r = 0; r < ROWS; r++) {
+            Object[] row = new Object[COLS];
+            for (int c = 0; c < COLS; c++) row[c] = numberOrString(physical(c, m[r][c]));
+            named.add(row);
+        }
+        sheets.add(named);
+        if (extraSheets != null) {
+            for (Xls.Sheet sh : extraSheets) if (sh != null) sheets.add(sh);
+        }
         Xls.Sheet raw = new Xls.Sheet("Массив");
         for (int r = 0; r < ROWS; r++) {
             Object[] row = new Object[COLS];
@@ -319,22 +364,14 @@ final class ArrayCapture {
             raw.add(row);
         }
         sheets.add(raw);
-        Xls.Sheet named = new Xls.Sheet("Именованный");
-        Object[] head = new Object[COLS];
-        Object[] units = new Object[COLS];
-        for (int c = 0; c < COLS; c++) {
-            head[c] = NAMES[c];
-            units[c] = UNITS[c];
-        }
-        named.add(head);
-        named.add(units);
-        for (int r = 0; r < ROWS; r++) {
-            Object[] row = new Object[COLS];
-            for (int c = 0; c < COLS; c++) row[c] = numberOrString(physical(c, m[r][c]));
-            named.add(row);
-        }
-        sheets.add(named);
         return Xls.write(sheets);
+    }
+
+    private static String namedDescription(int c) {
+        String d = DESCS[c];
+        String u = UNITS[c];
+        if (u != null && u.length() > 0 && d.indexOf(u) < 0) d = d + " (" + u + ")";
+        return d + " (1-й инвертор)";
     }
 
     private static Object numberOrString(String p) {

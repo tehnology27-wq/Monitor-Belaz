@@ -1,6 +1,7 @@
 package ru.monitor.belaz;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -8,7 +9,9 @@ import java.util.Map;
 /**
  * Чтение файла массива (120x20) для графиков страницы МАССИВ.
  *  - XLS приложения: лист «Именованный» (готовые физические значения) или «Массив» (сырые слова);
- *  - CSV/XLS с 120 строками по 20 чисел: без шапки - сырые слова, с шапкой (имена/единицы) - физические значения.
+ *  - CSV/XLS с 120 строками по 20 чисел: без шапки - сырые слова, с шапкой (имена/пояснения) - физические значения;
+ *  - дополнительные листы «Левый инвертор» / «Правый инвертор»: 1-я строка - обозначения,
+ *    2-я - пояснения, 3-я и далее - данные всех переменных списков инверторов.
  * Сырые слова переводятся в те же единицы, что и лист «Именованный» (ArrayCapture.graphPhysical).
  */
 final class ArrayFile {
@@ -16,6 +19,17 @@ final class ArrayFile {
 
     static final int ROWS = ArrayCapture.ROWS;
     static final int COLS = ArrayCapture.COLS;
+
+    /** Данные дополнительных листов: имя переменной -> сохранённые точки. */
+    static final class Extra {
+        final Map<String, List<Double>> left;
+        final Map<String, List<Double>> right;
+
+        Extra(Map<String, List<Double>> l, Map<String, List<Double>> r) {
+            left = l;
+            right = r;
+        }
+    }
 
     private static final int AUTO = 0, PHYSICAL = 1, RAW = 2;
 
@@ -36,31 +50,141 @@ final class ArrayFile {
                 if (m != null) return m;
             }
         }
-        for (List<String[]> rows : sheets.values()) {
-            double[][] m = extract(rows, AUTO);
+        for (Map.Entry<String, List<String[]>> e : sheets.entrySet()) {
+            String nm = sheetKey(e.getKey());
+            if (nm.contains("инвертор")) continue;
+            double[][] m = extract(e.getValue(), AUTO);
             if (m != null) return m;
         }
         return null;
     }
 
-    /** Строки CSV/текста: без шапки - сырые слова, с шапкой (имена/единицы) - физические значения. */
+    /** Дополнительные листы «Левый инвертор» / «Правый инвертор» (1-я строка - обозначение,
+     *  2-я - пояснение, 3-я и далее - значения). Возвращает null, если таких листов нет. */
+    static Extra parseExtraSheets(Map<String, List<String[]>> sheets) {
+        if (sheets == null || sheets.isEmpty()) return null;
+        Map<String, List<Double>> left = null, right = null;
+        for (Map.Entry<String, List<String[]>> e : sheets.entrySet()) {
+            String nm = sheetKey(e.getKey());
+            if (left == null && nm.contains("левый инвертор")) left = parseExtraSide(e.getValue());
+            if (right == null && nm.contains("правый инвертор")) right = parseExtraSide(e.getValue());
+        }
+        if (left == null && right == null) return null;
+        return new Extra(left, right);
+    }
+
+    private static Map<String, List<Double>> parseExtraSide(List<String[]> rows) {
+        Map<String, List<Double>> out = new LinkedHashMap<String, List<Double>>();
+        if (rows == null || rows.isEmpty()) return out;
+        String[] head = rows.get(0);
+        if (head == null) return out;
+        for (int c = 0; c < head.length; c++) {
+            String name = head[c] == null ? "" : head[c].trim();
+            if (name.length() == 0) continue;
+            List<Double> vals = new ArrayList<Double>();
+            for (int ri = 2; ri < rows.size() && vals.size() < ROWS; ri++) {
+                String[] row = rows.get(ri);
+                if (row == null || c >= row.length) continue;
+                String s = row[c] == null ? "" : row[c].trim();
+                if (s.length() == 0) continue;
+                Double d = parseNum(s);
+                if (d != null) vals.add(d);
+            }
+            out.put(name, vals);
+        }
+        return out;
+    }
+
+    /** Строки CSV/текста: без шапки - сырые слова, с шапкой (имена/пояснения) - физические значения. */
     static double[][] parseRows(List<String[]> rows) {
         return extract(rows, AUTO);
+    }
+
+    /** Найти сохранённую серию переменной в листе инвертора (без учёта регистра и разделителей). */
+    static List<Double> findSeries(Map<String, List<Double>> map, String name) {
+        if (map == null || name == null) return null;
+        List<Double> direct = map.get(name);
+        if (direct != null) return direct;
+        String key = nameKey(name);
+        for (Map.Entry<String, List<Double>> e : map.entrySet()) {
+            if (key.equals(nameKey(e.getKey()))) return e.getValue();
+        }
+        return null;
     }
 
     private static String sheetKey(String name) {
         return name == null ? "" : name.trim().toLowerCase(Locale.US);
     }
 
+    private static String nameKey(String s) {
+        if (s == null) return "";
+        String t = s.trim().toLowerCase(Locale.US);
+        int i = 0, n = t.length();
+        while (i < n && t.charAt(i) >= '0' && t.charAt(i) <= '9') i++;
+        if (i > 0) {
+            while (i < n && (t.charAt(i) == ' ' || t.charAt(i) == '.' || t.charAt(i) == ')'
+                    || t.charAt(i) == '-' || t.charAt(i) == '_')) i++;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (; i < n; i++) {
+            char c = t.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                    || (c >= 'а' && c <= 'я') || c == 'ё') sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    private static String topKey(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim().toLowerCase(Locale.US);
+        int i = 0, n = t.length();
+        while (i < n && t.charAt(i) >= '0' && t.charAt(i) <= '9') i++;
+        if (i > 0) {
+            while (i < n && (t.charAt(i) == ' ' || t.charAt(i) == '.' || t.charAt(i) == ')'
+                    || t.charAt(i) == '-' || t.charAt(i) == '_')) i++;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (; i < n; i++) {
+            char c = t.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    /** Сопоставление столбцов строки-шапки с 20 каналами Шапки по обозначениям.
+     *  Возвращает map[канал] = столбец файла или null, если распознаны не все 20. */
+    private static int[] topColumnMap(String[] header) {
+        if (header == null) return null;
+        int[] map = new int[COLS];
+        for (int i = 0; i < COLS; i++) map[i] = -1;
+        int found = 0;
+        int lim = Math.min(COLS, header.length);
+        for (int c = 0; c < lim; c++) {
+            String k = topKey(header[c]);
+            if (k.length() == 0) continue;
+            for (int i = 0; i < COLS; i++) {
+                if (map[i] < 0 && k.equals(topKey(ArrayCapture.NAMES[i]))) {
+                    map[i] = c;
+                    found++;
+                    break;
+                }
+            }
+        }
+        return found == COLS ? map : null;
+    }
+
     /**
      * Ищет 120 строк по 20 числовых ячеек (пустые ячейки в строке данных = 0).
-     * Строки с текстом до данных - шапка (в авторежиме значит физические значения).
+     * Строки с текстом до данных - шапка (в авторежиме значит физические значения):
+     * обычно 1-я строка - обозначения, 2-я - пояснения, 3-я и далее - данные.
      */
     private static double[][] extract(List<String[]> rows, int mode) {
         if (rows == null || rows.isEmpty()) return null;
         List<double[]> data = new ArrayList<double[]>(ROWS);
         boolean textBefore = false;
         int firstData = -1;
+        int[] colMap = null;
+        int bestHeader = 0;
         for (int ri = 0; ri < rows.size() && data.size() < ROWS; ri++) {
             String[] row = rows.get(ri);
             if (row == null) continue;
@@ -93,11 +217,27 @@ final class ArrayFile {
                 data.add(vals);
             } else if (hasAny && data.isEmpty()) {
                 textBefore = true;
+                int[] cm = topColumnMap(row);
+                if (cm != null && bestHeader < COLS) {
+                    int matches = 0;
+                    for (int c = 0; c < COLS; c++) if (cm[c] >= 0) matches++;
+                    if (matches > bestHeader) {
+                        bestHeader = matches;
+                        colMap = cm;
+                    }
+                }
             }
         }
         if (data.size() < ROWS) return null;
         double[][] m = new double[ROWS][COLS];
-        for (int r = 0; r < ROWS; r++) System.arraycopy(data.get(r), 0, m[r], 0, COLS);
+        for (int r = 0; r < ROWS; r++) {
+            double[] src = data.get(r);
+            if (colMap != null) {
+                for (int c = 0; c < COLS; c++) m[r][c] = src[colMap[c]];
+            } else {
+                System.arraycopy(src, 0, m[r], 0, COLS);
+            }
+        }
         boolean raw = mode == RAW || (mode == AUTO && firstData == 0 && !textBefore);
         if (raw) {
             for (int r = 0; r < ROWS; r++) {
