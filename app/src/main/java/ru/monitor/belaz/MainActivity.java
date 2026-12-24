@@ -94,6 +94,8 @@ public class MainActivity extends Activity implements CanLink.Events {
     private Ui.ProgV arrBarArch, arrBarOsc;
     private Ui.GraphStackV graphStack;
     private volatile boolean arrFileMode = false;   // графики показывают файл массива, а не живой поток CAN
+    private String[] arrLiveNotes = new String[0];
+    private String[] arrFileNotes = new String[0];
     private Ui.BtnV arrStartBtn;
     private Ui.CheckV arrLockChk;
     // Запись текущих показаний (кнопка Старт/Стоп на МАССИВ): каждые 500 отсчётов - отдельный XLS
@@ -121,6 +123,82 @@ public class MainActivity extends Activity implements CanLink.Events {
             "Iq1z", "Iq1", "Idz", "Id", "Iza", "Ia1", "Ib1", "UUd_", "UUq_", null, null, null};
     private static final int[] ARR_CH_SUFFIX = {0x1000, 0x1000, 0x1000, 0, 0, 0x2000, 0, 0x3000,
             0x2000, 0x4000, 0x3000, 0x4000, 0x6000, 0x5000, 0x5000, 0x4000, 0x3000, 0, 0, 0};
+
+    /** Функция из выпадающего списка инвертора (ComboBoxLV1..6 / ComboBoxRV1..6), которой нет среди 20 графиков выше.
+     *  src - ключ Telemetry.SRC (null - живого канала CAN нет), suffix - суффикс кадра, side - инвертор. */
+    private static final class ArrExtraCh {
+        final int listNo;
+        final String name;
+        final String desc;
+        final String src;
+        final int suffix;
+        final int side;
+
+        ArrExtraCh(int listNo, String name, String desc, String src, int suffix, int side) {
+            this.listNo = listNo;
+            this.name = name;
+            this.desc = desc;
+            this.src = src;
+            this.suffix = suffix;
+            this.side = side;
+        }
+    }
+
+    // Списки переменных из форм левого/правого инвертора (ComboBoxLV1..6 / ComboBoxRV1..6).
+    // Описания - из документации БелАЗ (5.0 «Параметры СУЭП - Переменные», CHM «Переменные электропривода»,
+    // 5.10 «Расшифровка массива данных»). Для Ic1, Ia1.2/Ib1.2/Ic1.2 и Ucr3 в документации точных
+    // формулировок нет - они явно помечены как предположительные / не описанные.
+    private static final ArrExtraCh[] ARR_EXTRA_LEFT = {
+            new ArrExtraCh(2, "Ud2", "Напряжение на шинах звена постоянного тока (В)",
+                    "Ud2", 0x4000, Telemetry.LEFT),
+            new ArrExtraCh(3, "Udz", "Задание напряжения на шинах звена постоянного тока (маш. ед.)",
+                    "Udz", 0x1000, Telemetry.LEFT),
+            new ArrExtraCh(4, "Igen", "Ток генератора (А)", "Igen", 0x1000, Telemetry.LEFT),
+            new ArrExtraCh(14, "Ic1", "Ток фазы C тягового двигателя (предположительно, по аналогии с Ia1 и Ib1)",
+                    null, 0, Telemetry.LEFT),
+            new ArrExtraCh(17, "Ia1.2", "Ток фазы A второго инвертора (предположительно; в диагностике — Ia2)",
+                    null, 0, Telemetry.LEFT),
+            new ArrExtraCh(18, "Ib1.2", "Ток фазы B второго инвертора (предположительно; в диагностике — Ib2)",
+                    null, 0, Telemetry.LEFT),
+            new ArrExtraCh(19, "Ic1.2", "Ток фазы C второго инвертора (предположительно; в диагностике — Ic2)",
+                    null, 0, Telemetry.LEFT),
+            new ArrExtraCh(20, "Ui", "Интегральная сумма (маш. ед., для работы регулятора положения)",
+                    "Ui", 0x2000, Telemetry.LEFT),
+            new ArrExtraCh(21, "Ucr3", "Напряжение Ucr3 (маш. ед.; описание в документации не найдено)",
+                    "Ucr3", 0x7000, Telemetry.LEFT),
+            new ArrExtraCh(22, "Uz", "Напряжение задания (маш. ед., для работы регулятора положения)",
+                    "Uz", 0x2000, Telemetry.LEFT),
+            new ArrExtraCh(23, "Psi2", "Потокосцепление ротора (маш. ед.)", "Psi2", 0x3000, Telemetry.LEFT),
+            new ArrExtraCh(24, "T3", "Развёртка координатного преобразователя (контроль канала измерения скорости, маш. ед.)",
+                    "T3", 0x5000, Telemetry.LEFT),
+    };
+    private static final ArrExtraCh[] ARR_EXTRA_RIGHT = {
+            new ArrExtraCh(2, "Ud2", "Напряжение на шинах звена постоянного тока (В)",
+                    "Ud2", 0x4000, Telemetry.RIGHT),
+            new ArrExtraCh(4, "Igen", "Ток генератора (А)", "Igen", 0x1000, Telemetry.RIGHT),
+            new ArrExtraCh(14, "Ic1", "Ток фазы C тягового двигателя (предположительно, по аналогии с Ia1 и Ib1)",
+                    null, 0, Telemetry.RIGHT),
+            new ArrExtraCh(17, "Ia1.2", "Ток фазы A второго инвертора (предположительно; в диагностике — Ia2)",
+                    null, 0, Telemetry.RIGHT),
+            new ArrExtraCh(18, "Ib1.2", "Ток фазы B второго инвертора (предположительно; в диагностике — Ib2)",
+                    null, 0, Telemetry.RIGHT),
+            new ArrExtraCh(19, "Ic1.2", "Ток фазы C второго инвертора (предположительно; в диагностике — Ic2)",
+                    null, 0, Telemetry.RIGHT),
+            new ArrExtraCh(20, "Ivg", "Ток возбуждения генератора (маш. ед.)",
+                    "Ivg", 0x1000, Telemetry.RIGHT),
+            new ArrExtraCh(21, "Ucr3", "Напряжение Ucr3 (маш. ед.; описание в документации не найдено)",
+                    "Ucr3", 0x7000, Telemetry.RIGHT),
+            new ArrExtraCh(22, "URvg", "Выход регулятора возбуждения генератора (маш. ед.; G_Period/2 — открытие, G_Period−100 — закрытие)",
+                    "URvg", 0x6000, Telemetry.RIGHT),
+            new ArrExtraCh(23, "Psi2", "Потокосцепление ротора (маш. ед.)", "Psi2", 0x3000, Telemetry.RIGHT),
+            new ArrExtraCh(24, "T3", "Развёртка координатного преобразователя (контроль канала измерения скорости, маш. ед.)",
+                    "T3", 0x5000, Telemetry.RIGHT),
+    };
+    private static final int ARR_LEFT_HDR_ROW = ARR_CH_NAMES.length;
+    private static final int ARR_LEFT_FIRST_ROW = ARR_LEFT_HDR_ROW + 1;
+    private static final int ARR_RIGHT_HDR_ROW = ARR_LEFT_FIRST_ROW + ARR_EXTRA_LEFT.length;
+    private static final int ARR_RIGHT_FIRST_ROW = ARR_RIGHT_HDR_ROW + 1;
+    private static final int ARR_TOTAL_ROWS = ARR_RIGHT_FIRST_ROW + ARR_EXTRA_RIGHT.length;
     private Ui.ComboV kabOscCombo;
     private Ui.ProgV kabBarArch, kabBarOsc;
     private Ui.GridV archGrid;
@@ -566,18 +644,45 @@ public class MainActivity extends Activity implements CanLink.Events {
         // строка состояния (прогресс-бар) - вдвое короче
         root.addView(arrBarOsc, new Ui.Abs.LP(8, 36, 215, 14));
 
-        // Живые графики каналов Шапки - друг под другом, ниже компактной строки состояния
+        // Живые графики каналов Шапки - друг под другом, ниже компактной строки состояния;
+        // под ними - сгруппированные по инверторам остальные функции из выпадающих списков.
         graphStack = new Ui.GraphStackV(this);
-        String[] glabels = new String[ARR_CH_NAMES.length];
-        for (int i = 0; i < glabels.length; i++) {
+        String[] glabels = new String[ARR_TOTAL_ROWS];
+        boolean[] gheaders = new boolean[ARR_TOTAL_ROWS];
+        arrLiveNotes = new String[ARR_TOTAL_ROWS];
+        arrFileNotes = new String[ARR_TOTAL_ROWS];
+        for (int i = 0; i < ARR_CH_NAMES.length; i++) {
             glabels[i] = String.format(Locale.US, "%02d %s\n%s", i + 1, ARR_CH_NAMES[i], ARR_CH_DESCS[i]);
+            if (ARR_CH_SRC[i] == null) arrLiveNotes[i] = "нет канала в CAN (есть только в файле массива)";
         }
-        graphStack.setLabels(glabels);
-        String[] noLive = new String[ARR_CH_NAMES.length];
-        for (int i = 0; i < noLive.length; i++) {
-            if (ARR_CH_SRC[i] == null) noLive[i] = "нет канала в CAN (есть только в файле массива)";
+        gheaders[ARR_LEFT_HDR_ROW] = true;
+        glabels[ARR_LEFT_HDR_ROW] = "Левый инвертор (ИНВ1) — функции списка, которых нет в 20 графиках выше";
+        for (int k = 0; k < ARR_EXTRA_LEFT.length; k++) {
+            int row = ARR_LEFT_FIRST_ROW + k;
+            ArrExtraCh ch = ARR_EXTRA_LEFT[k];
+            glabels[row] = String.format(Locale.US, "%02d %s\n%s", ch.listNo, ch.name, ch.desc);
+            if (ch.src == null) {
+                arrLiveNotes[row] = "нет канала в CAN (функция есть только в списке инвертора)";
+                arrFileNotes[row] = "нет канала в CAN и нет данных в файле массива";
+            } else {
+                arrFileNotes[row] = "нет данных в файле массива (только живой CAN)";
+            }
         }
-        graphStack.setEmptyNotes(noLive);
+        gheaders[ARR_RIGHT_HDR_ROW] = true;
+        glabels[ARR_RIGHT_HDR_ROW] = "Правый инвертор (ИНВ2) — функции списка, которых нет в 20 графиках выше";
+        for (int k = 0; k < ARR_EXTRA_RIGHT.length; k++) {
+            int row = ARR_RIGHT_FIRST_ROW + k;
+            ArrExtraCh ch = ARR_EXTRA_RIGHT[k];
+            glabels[row] = String.format(Locale.US, "%02d %s\n%s", ch.listNo, ch.name, ch.desc);
+            if (ch.src == null) {
+                arrLiveNotes[row] = "нет канала в CAN (функция есть только в списке инвертора)";
+                arrFileNotes[row] = "нет канала в CAN и нет данных в файле массива";
+            } else {
+                arrFileNotes[row] = "нет данных в файле массива (только живой CAN)";
+            }
+        }
+        graphStack.setLabels(glabels, gheaders);
+        graphStack.setEmptyNotes(arrLiveNotes);
         root.addView(graphStack, new Ui.Abs.LP(10, 55, 886, 549));
 
         // Вертикальный свайп по свободным областям страницы (вне полей графиков и кнопок)
@@ -619,7 +724,10 @@ public class MainActivity extends Activity implements CanLink.Events {
             recChunkStart = now;
         }
         arrFileMode = false;
-        if (graphStack != null) graphStack.clear();
+        if (graphStack != null) {
+            graphStack.setEmptyNotes(arrLiveNotes);
+            graphStack.clear();
+        }
         setStartButton(true);
         AppLog.act("МАССИВ: Старт - запись текущих показаний начата; графики строятся по текущим данным CAN");
         arrLog("Старт: запись текущих показаний (файл каждые " + CUR_CHUNK + " отсчётов), графики - по текущим данным CAN");
@@ -1392,7 +1500,10 @@ public class MainActivity extends Activity implements CanLink.Events {
                         runOnUiThread(new Runnable() {
                             @Override public void run() {
                                 if (recOn) stopCurrentReadings();
-                                if (graphStack != null) graphStack.setMatrix(showM);
+                                if (graphStack != null) {
+                                    graphStack.setEmptyNotes(arrFileNotes);
+                                    graphStack.setMatrix(showM);
+                                }
                             }
                         });
                         String s = "Массив открыт: " + f.name + " (120x20) - графики построены по данным файла";
@@ -2838,19 +2949,40 @@ public class MainActivity extends Activity implements CanLink.Events {
         return ArrayCapture.graphPhysical(i, raw.doubleValue());
     }
 
-    /** Живые значения левого инвертора - в графики страницы МАССИВ (каналы по суффиксу кадра).
-     *  Графики строятся по текущим данным сразу; после открытия файла массива показывается файл. */
+    /** Живое значение функции из списка инвертора (доп. графики внизу МАССИВ). */
+    private Double arrExtraValue(ArrExtraCh ch) {
+        if (ch == null || ch.src == null) return null;
+        return tel.value(ch.src, ch.side, false);
+    }
+
+    private void feedExtraGraphs(Ui.GraphStackV g, ArrExtraCh[] list, int firstRow,
+                                 int frameSide, int suf) {
+        for (int k = 0; k < list.length; k++) {
+            ArrExtraCh ch = list[k];
+            if (ch.side != frameSide || ch.src == null || ch.suffix != suf) continue;
+            Double v = arrExtraValue(ch);
+            if (v != null) g.push(firstRow + k, v.doubleValue());
+        }
+    }
+
+    /** Живые значения левого инвертора - в 20 графиков Шапки, правого и левого - в доп. графики
+     *  внизу страницы МАССИВ (по суффиксу кадра). После открытия файла массива показывается файл. */
     private void feedGraph(CanFrame f) {
         Ui.GraphStackV g = graphStack;
         if (g == null || arrFileMode) return;
-        if ((f.id & 0xFFFF0000) != Telemetry.LEFT) return;
+        int side = f.id & 0xFFFF0000;
+        if (side != Telemetry.LEFT && side != Telemetry.RIGHT) return;
         int suf = f.id & 0xFFFF;
-        for (int i = 0; i < ARR_CH_SRC.length; i++) {
-            if (ARR_CH_SRC[i] == null || ARR_CH_SUFFIX[i] != suf) continue;
-            Double v = arrChannelValue(i);
-            if (v != null) g.push(i, v.doubleValue());
+        if (side == Telemetry.LEFT) {
+            for (int i = 0; i < ARR_CH_SRC.length; i++) {
+                if (ARR_CH_SRC[i] == null || ARR_CH_SUFFIX[i] != suf) continue;
+                Double v = arrChannelValue(i);
+                if (v != null) g.push(i, v.doubleValue());
+            }
         }
-        if (recOn && suf == 0x1000) recordCurrent(f.t);
+        feedExtraGraphs(g, ARR_EXTRA_LEFT, ARR_LEFT_FIRST_ROW, side, suf);
+        feedExtraGraphs(g, ARR_EXTRA_RIGHT, ARR_RIGHT_FIRST_ROW, side, suf);
+        if (recOn && side == Telemetry.LEFT && suf == 0x1000) recordCurrent(f.t);
     }
 
     @Override

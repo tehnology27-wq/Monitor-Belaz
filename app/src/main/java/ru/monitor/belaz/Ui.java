@@ -968,17 +968,24 @@ final class Ui {
      */
     static class GraphStackV extends ScrollV {
         static final int GRAPH_H = 176;      // было 44 px, увеличено в 4 раза
+        static final int HEADER_H = 30;      // заголовок группы графиков (не график)
         static final int MAX_DESC_LINES = 3;
         static final int MAX_POINTS = 120;   // на экране не больше 120 отчётов (точек) на график
         String[] labels = new String[0];
         String[] titles = new String[0];
         String[][] descLines = new String[0][];
+        boolean[] headerRows = new boolean[0];
+        int[] rowTops = new int[0];
+        int[] rowHeights = new int[0];
+        int totalH = 0;
         final List<List<Double>> data = new ArrayList<List<Double>>();
         int rowH = GRAPH_H + 8;              // поле графика + отступы по 4 px
         int labelW = 140;
         final Paint borderP = newPaint(0xFF909090);
         final Paint lineP = newPaint(BLACK);
         final Paint fillP = newPaint(WHITE);
+        final Paint headerBgP = newPaint(0xFFD4D0C8);
+        final Paint headerTp = textPaint(13, "MS Sans Serif", true, false);
         final Paint cursorP = newPaint(0xFF0000FF);
         final Paint valBoxP = newPaint(0xFF0000FF);
         final Paint valTp = textPaint(11, "MS Sans Serif", true, false);
@@ -1004,6 +1011,7 @@ final class Ui {
             valTp.setColor(0xFFFF8000);
             noteP.setColor(0xFF808080);
             noteP.setTextAlign(Paint.Align.CENTER);
+            headerTp.setColor(0xFF000080);
         }
 
         /** Пояснение в поле графика, пока в нём нет точек (например, канал отсутствует в CAN). */
@@ -1019,6 +1027,7 @@ final class Ui {
                 for (int c = 0; c < data.size(); c++) {
                     List<Double> b = data.get(c);
                     b.clear();
+                    if (c < headerRows.length && headerRows[c]) continue;
                     int lim = Math.min(MAX_POINTS, m.length);
                     for (int r = 0; r < lim; r++) {
                         double[] row = m[r];
@@ -1032,13 +1041,31 @@ final class Ui {
         }
 
         void setLabels(String[] l) {
-            labels = l;
-            titles = new String[l.length];
-            descLines = new String[l.length][];
+            setLabels(l, null);
+        }
+
+        /** Строки графика и заголовков групп; заголовки не участвуют в данных и выборе курсора. */
+        void setLabels(String[] l, boolean[] headers) {
+            labels = l == null ? new String[0] : l;
+            int n = labels.length;
+            headerRows = new boolean[n];
+            if (headers != null) System.arraycopy(headers, 0, headerRows, 0, Math.min(n, headers.length));
+            titles = new String[n];
+            descLines = new String[n][];
+            rowTops = new int[n];
+            rowHeights = new int[n];
+            totalH = 0;
             float need = 0;
-            for (int i = 0; i < l.length; i++) {
-                String[] parts = l[i].split("\n", -1);
+            for (int i = 0; i < n; i++) {
+                rowTops[i] = totalH;
+                rowHeights[i] = headerRows[i] ? HEADER_H : rowH;
+                totalH += rowHeights[i];
+                String[] parts = labels[i].split("\n", -1);
                 titles[i] = parts[0];
+                if (headerRows[i]) {
+                    descLines[i] = new String[0];
+                    continue;
+                }
                 need = Math.max(need, tp1.measureText(titles[i]));
                 if (parts.length > 1 && parts[1].trim().length() > 0) {
                     descLines[i] = splitBalanced(tp2, parts[1].trim(), MAX_DESC_LINES);
@@ -1050,7 +1077,7 @@ final class Ui {
             // 4 px слева + 6 px справа; одна и та же колонка для всех строк - графики выровнены по вертикали
             labelW = Math.max(60, (int) Math.ceil(need) + 10);
             data.clear();
-            for (int i = 0; i < l.length; i++) data.add(new ArrayList<Double>());
+            for (int i = 0; i < n; i++) data.add(new ArrayList<Double>());
             invalidate();
         }
 
@@ -1106,6 +1133,7 @@ final class Ui {
 
         void push(int ch, double v) {
             if (ch < 0 || ch >= data.size()) return;
+            if (ch < headerRows.length && headerRows[ch]) return;
             synchronized (data) {
                 List<Double> b = data.get(ch);
                 b.add(v);
@@ -1146,9 +1174,16 @@ final class Ui {
             float gx = graphX();
             float gw = graphW(getWidth());
             if (x < gx - 2 || x > gx + gw + 2) return;
-            int row = (int) Math.floor((y + off) / rowH);
-            if (row < 0 || row >= labels.length) return;
-            float localY = y + off - row * rowH;
+            float yy = y + off;
+            int row = -1;
+            for (int i = 0; i < labels.length; i++) {
+                if (yy >= rowTops[i] && yy < rowTops[i] + rowHeights[i]) {
+                    row = i;
+                    break;
+                }
+            }
+            if (row < 0 || headerRows[row]) return;
+            float localY = yy - rowTops[row];
             if (localY < 4 || localY > 4 + GRAPH_H) return;
             float t = (x - gx) / Math.max(1f, gw - 1f);
             t = Math.max(0f, Math.min(1f, t));
@@ -1175,7 +1210,7 @@ final class Ui {
 
         @Override
         int contentHeight() {
-            return labels.length * rowH;
+            return totalH;
         }
 
         @Override
@@ -1183,13 +1218,21 @@ final class Ui {
             int w = getWidth();
             int h = getHeight();
             p_fill(c, w, h);
-            int first = (int) (off / rowH);
             float lh1 = tp1.getFontMetrics().descent - tp1.getFontMetrics().ascent;
             float lh2 = tp2.getFontMetrics().descent - tp2.getFontMetrics().ascent;
-            for (int i = first; i < labels.length; i++) {
-                float y = i * rowH - off;
+            for (int i = 0; i < labels.length; i++) {
+                float y = rowTops[i] - off;
+                float rh = rowHeights[i];
                 if (y > h) break;
-                if (y + rowH < 0) continue;
+                if (y + rh < 0) continue;
+                if (headerRows[i]) {
+                    c.drawRect(0, y, w, y + rh, headerBgP);
+                    borderP.setColor(0xFF909090);
+                    c.drawLine(0, y, w, y, borderP);
+                    c.drawLine(0, y + rh, w, y + rh, borderP);
+                    drawText(c, headerTp, titles[i], 6, y, w - 6, y + rh, 0);
+                    continue;
+                }
                 // область графика: одна высота (176 px) и одна левая граница для всех строк
                 float gx = graphX();
                 float gw = graphW(w);
