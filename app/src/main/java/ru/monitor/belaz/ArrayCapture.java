@@ -64,9 +64,23 @@ final class ArrayCapture {
             "Управление ШИМ фазы А"};
     private static final double[] DIV = {-1, 4.096, 4.096, 0, 0, 0, 0, 0, 2.8, 2.8, 2.8, 2.8, 2.8, 2.8, 2.8, 6.6667, 6.6667, 0, 6.6667, 0};
 
-    /** Дополнительные листы для файла массива: все переменные списков инверторов. */
+    /** Дополнительный столбец единого листа массива: обозначение, пояснение, точки графика.
+     *  В файле идёт вправо после 20 основных переменных (сначала левый, затем правый инвертор). */
+    static final class ExtraColumn {
+        final String name;
+        final String desc;
+        final List<Double> values;
+
+        ExtraColumn(String name, String desc, List<Double> values) {
+            this.name = name;
+            this.desc = desc;
+            this.values = values;
+        }
+    }
+
+    /** Поставщик дополнительных столбцов (все переменные списков обоих инверторов). */
     interface ExtraProvider {
-        List<Xls.Sheet> arrayExtraSheets();
+        List<ExtraColumn> arrayExtraColumns();
     }
     private ExtraProvider extraProvider;
 
@@ -327,43 +341,46 @@ final class ArrayCapture {
             for (int r = 0; r < ROWS; r++) System.arraycopy(m[r], 0, lastOscMatrix[r], 0, COLS);
             lastOscBase = arrName.substring(0, arrName.length() - 4);
         }
-        List<Xls.Sheet> extra = extraProvider == null ? null : extraProvider.arrayExtraSheets();
+        List<ExtraColumn> extra = extraProvider == null ? null : extraProvider.arrayExtraColumns();
         out.add(new Out(arrName, arrayXls(m, extra), b.cls));
     }
 
-    /** Массив 120x20 в XLS: листы с шапкой (1-я строка - обозначение, 2-я - пояснение,
-     *  3-я и далее - данные) и лист «Массив» с сырыми словами. */
+    /** Массив в XLS - один лист «Именованный»: 1-я строка - обозначения переменных,
+     *  2-я - пояснения с указанием инвертора, с 3-й - данные 120 строк.
+     *  После 20 основных переменных вправо идут дополнительные столбцы обоих инверторов. */
     static byte[] arrayXls(int[][] m) {
         return arrayXls(m, null);
     }
 
-    static byte[] arrayXls(int[][] m, List<Xls.Sheet> extraSheets) {
-        List<Xls.Sheet> sheets = new ArrayList<Xls.Sheet>();
-        Xls.Sheet named = new Xls.Sheet("Именованный");
-        Object[] head = new Object[COLS];
-        Object[] desc = new Object[COLS];
+    static byte[] arrayXls(int[][] m, List<ExtraColumn> extraCols) {
+        int nExtra = extraCols == null ? 0 : extraCols.size();
+        int total = COLS + nExtra;
+        Xls.Sheet sh = new Xls.Sheet("Именованный");
+        Object[] head = new Object[total];
+        Object[] desc = new Object[total];
         for (int c = 0; c < COLS; c++) {
             head[c] = NAMES[c];
             desc[c] = namedDescription(c);
         }
-        named.add(head);
-        named.add(desc);
+        for (int k = 0; k < nExtra; k++) {
+            ExtraColumn ec = extraCols.get(k);
+            head[COLS + k] = ec.name;
+            desc[COLS + k] = ec.desc;
+        }
+        sh.add(head);
+        sh.add(desc);
         for (int r = 0; r < ROWS; r++) {
-            Object[] row = new Object[COLS];
+            Object[] row = new Object[total];
             for (int c = 0; c < COLS; c++) row[c] = numberOrString(physical(c, m[r][c]));
-            named.add(row);
+            for (int k = 0; k < nExtra; k++) {
+                List<Double> vals = extraCols.get(k).values;
+                Double v = (vals != null && r < vals.size()) ? vals.get(r) : null;
+                row[COLS + k] = v == null ? "" : v;
+            }
+            sh.add(row);
         }
-        sheets.add(named);
-        if (extraSheets != null) {
-            for (Xls.Sheet sh : extraSheets) if (sh != null) sheets.add(sh);
-        }
-        Xls.Sheet raw = new Xls.Sheet("Массив");
-        for (int r = 0; r < ROWS; r++) {
-            Object[] row = new Object[COLS];
-            for (int c = 0; c < COLS; c++) row[c] = m[r][c];
-            raw.add(row);
-        }
-        sheets.add(raw);
+        List<Xls.Sheet> sheets = new ArrayList<Xls.Sheet>();
+        sheets.add(sh);
         return Xls.write(sheets);
     }
 

@@ -7,11 +7,13 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Чтение файла массива (120x20) для графиков страницы МАССИВ.
- *  - XLS приложения: лист «Именованный» (готовые физические значения) или «Массив» (сырые слова);
- *  - CSV/XLS с 120 строками по 20 чисел: без шапки - сырые слова, с шапкой (имена/пояснения) - физические значения;
- *  - дополнительные листы «Левый инвертор» / «Правый инвертор»: 1-я строка - обозначения,
- *    2-я - пояснения, 3-я и далее - данные всех переменных списков инверторов.
+ * Чтение файла массива для графиков страницы МАССИВ.
+ *  - XLS приложения: один лист «Именованный» - 1-я строка обозначения, 2-я пояснения,
+ *    3-я и далее данные; после 20 основных переменных вправо идут 24 переменные левого
+ *    и 24 переменные правого инвертора;
+ *  - поддерживаются прежние XLS с листами «Массив» и отдельными листами инверторов;
+ *  - CSV/XLS с 120 строками по 20 чисел: без шапки - сырые слова, с шапкой (имена/пояснения) -
+ *    физические значения; таблица из 68 столбцов дополняет и нижние графики.
  * Сырые слова переводятся в те же единицы, что и лист «Именованный» (ArrayCapture.graphPhysical).
  */
 final class ArrayFile {
@@ -59,8 +61,8 @@ final class ArrayFile {
         return null;
     }
 
-    /** Дополнительные листы «Левый инвертор» / «Правый инвертор» (1-я строка - обозначение,
-     *  2-я - пояснение, 3-я и далее - значения). Возвращает null, если таких листов нет. */
+    /** Дополнительные переменные: из единого листа (столбцы правее 20-го) или из прежних
+     *  отдельных листов «Левый инвертор» / «Правый инвертор». Возвращает null, если их нет. */
     static Extra parseExtraSheets(Map<String, List<String[]>> sheets) {
         if (sheets == null || sheets.isEmpty()) return null;
         Map<String, List<Double>> left = null, right = null;
@@ -69,7 +71,52 @@ final class ArrayFile {
             if (left == null && nm.contains("левый инвертор")) left = parseExtraSide(e.getValue());
             if (right == null && nm.contains("правый инвертор")) right = parseExtraSide(e.getValue());
         }
-        if (left == null && right == null) return null;
+        if (left != null || right != null) return new Extra(left, right);
+        for (Map.Entry<String, List<String[]>> e : sheets.entrySet()) {
+            Extra ex = parseCombinedExtra(e.getValue());
+            if (ex != null) return ex;
+        }
+        return null;
+    }
+
+    /** Дополнительные столбцы единого табличного файла (CSV/XLS): 20 основных столбцов,
+     *  затем 24 переменные левого инвертора и 24 правого. */
+    static Extra parseExtraRows(List<String[]> rows) {
+        return parseCombinedExtra(rows);
+    }
+
+    private static Extra parseCombinedExtra(List<String[]> rows) {
+        if (rows == null || rows.size() < 3) return null;
+        String[] head = rows.get(0);
+        String[] desc = rows.get(1);
+        if (head == null || head.length <= COLS) return null;
+        Map<String, List<Double>> left = new LinkedHashMap<String, List<Double>>();
+        Map<String, List<Double>> right = new LinkedHashMap<String, List<Double>>();
+        for (int c = COLS; c < head.length; c++) {
+            String name = head[c] == null ? "" : head[c].trim();
+            if (name.length() == 0) continue;
+            String d = (desc != null && c < desc.length && desc[c] != null)
+                    ? desc[c].toLowerCase(Locale.US) : "";
+            boolean isRight;
+            if (d.contains("2-й инвертор") || d.contains("второй инвертор") || d.contains("правый инвертор")) {
+                isRight = true;
+            } else if (d.contains("1-й инвертор") || d.contains("первый инвертор") || d.contains("левый инвертор")) {
+                isRight = false;
+            } else {
+                isRight = (c - COLS) >= 24;
+            }
+            List<Double> vals = new ArrayList<Double>();
+            for (int ri = 2; ri < rows.size() && vals.size() < ROWS; ri++) {
+                String[] row = rows.get(ri);
+                if (row == null || c >= row.length) continue;
+                String v = row[c] == null ? "" : row[c].trim();
+                if (v.length() == 0) continue;
+                Double num = parseNum(v);
+                if (num != null) vals.add(num);
+            }
+            (isRight ? right : left).put(name, vals);
+        }
+        if (left.isEmpty() && right.isEmpty()) return null;
         return new Extra(left, right);
     }
 
@@ -158,8 +205,7 @@ final class ArrayFile {
         int[] map = new int[COLS];
         for (int i = 0; i < COLS; i++) map[i] = -1;
         int found = 0;
-        int lim = Math.min(COLS, header.length);
-        for (int c = 0; c < lim; c++) {
+        for (int c = 0; c < header.length && found < COLS; c++) {
             String k = topKey(header[c]);
             if (k.length() == 0) continue;
             for (int i = 0; i < COLS; i++) {
@@ -174,9 +220,10 @@ final class ArrayFile {
     }
 
     /**
-     * Ищет 120 строк по 20 числовых ячеек (пустые ячейки в строке данных = 0).
-     * Строки с текстом до данных - шапка (в авторежиме значит физические значения):
-     * обычно 1-я строка - обозначения, 2-я - пояснения, 3-я и далее - данные.
+     * Ищет 120 строк данных (пустые ячейки в строке данных = 0); столбцов может быть
+     * 20 или больше (единый лист массива - 68). Строки с текстом до данных - шапка
+     * (в авторежиме значит физические значения): обычно 1-я строка - обозначения,
+     * 2-я - пояснения, 3-я и далее - данные.
      */
     private static double[][] extract(List<String[]> rows, int mode) {
         if (rows == null || rows.isEmpty()) return null;
@@ -188,19 +235,11 @@ final class ArrayFile {
         for (int ri = 0; ri < rows.size() && data.size() < ROWS; ri++) {
             String[] row = rows.get(ri);
             if (row == null) continue;
-            double[] vals = new double[COLS];
+            int width = row.length;
+            double[] vals = new double[width];
             int numeric = 0;
             boolean hasAny = false, hasText = false;
-            int lim = Math.min(COLS, row.length);
-            boolean extraText = false;
-            for (int c = lim; c < row.length; c++) {
-                String s = row[c];
-                if (s != null && s.trim().length() > 0) {
-                    extraText = true;
-                    break;
-                }
-            }
-            for (int c = 0; c < lim; c++) {
+            for (int c = 0; c < width; c++) {
                 String s = row[c] == null ? "" : row[c].trim();
                 if (s.length() == 0) continue;
                 hasAny = true;
@@ -211,7 +250,7 @@ final class ArrayFile {
                     numeric++;
                 }
             }
-            boolean dataRow = hasAny && !hasText && !extraText && numeric > 0;
+            boolean dataRow = hasAny && !hasText && numeric > 0;
             if (dataRow) {
                 if (firstData < 0) firstData = ri;
                 data.add(vals);
@@ -233,9 +272,12 @@ final class ArrayFile {
         for (int r = 0; r < ROWS; r++) {
             double[] src = data.get(r);
             if (colMap != null) {
-                for (int c = 0; c < COLS; c++) m[r][c] = src[colMap[c]];
+                for (int c = 0; c < COLS; c++) {
+                    int sc = colMap[c];
+                    m[r][c] = (sc >= 0 && sc < src.length) ? src[sc] : 0.0;
+                }
             } else {
-                System.arraycopy(src, 0, m[r], 0, COLS);
+                for (int c = 0; c < COLS; c++) m[r][c] = c < src.length ? src[c] : 0.0;
             }
         }
         boolean raw = mode == RAW || (mode == AUTO && firstData == 0 && !textBefore);

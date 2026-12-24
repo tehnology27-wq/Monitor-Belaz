@@ -140,8 +140,6 @@ public class MainActivity extends Activity implements CanLink.Events {
 
     private static final String ARR_LEFT_TAG = "1-й инвертор";
     private static final String ARR_RIGHT_TAG = "2-й инвертор";
-    private static final String ARR_EXTRA_LEFT_SHEET = "Левый инвертор";
-    private static final String ARR_EXTRA_RIGHT_SHEET = "Правый инвертор";
 
     private static String arrSideTag(int side) {
         return side == Telemetry.LEFT ? ARR_LEFT_TAG : ARR_RIGHT_TAG;
@@ -740,10 +738,10 @@ public class MainActivity extends Activity implements CanLink.Events {
         graphStack.setEmptyNotes(arrLiveNotes);
         root.addView(graphStack, new Ui.Abs.LP(10, 55, 886, 549));
 
-        // При сохранении массива дополняем XLS листами со всеми переменными обоих инверторов.
+        // При сохранении массива дописываем вправо столбцы со всеми переменными обоих инверторов.
         arr.setExtraProvider(new ArrayCapture.ExtraProvider() {
-            @Override public List<Xls.Sheet> arrayExtraSheets() {
-                return buildArrExtraSheets();
+            @Override public List<ArrayCapture.ExtraColumn> arrayExtraColumns() {
+                return buildArrExtraColumns();
             }
         });
 
@@ -768,44 +766,25 @@ public class MainActivity extends Activity implements CanLink.Events {
         });
     }
 
-    /** Дополнительные листы файла массива: по листу на инвертор, все 24 переменные списка.
-     *  1-я строка - обозначения переменных, 2-я - пояснения, 3-я и далее - накопленные точки графиков. */
-    private List<Xls.Sheet> buildArrExtraSheets() {
+    /** Дополнительные столбцы единого листа массива: все 24 переменные левого инвертора,
+     *  затем все 24 переменные правого. В файле идут вправо после 20 основных переменных. */
+    private List<ArrayCapture.ExtraColumn> buildArrExtraColumns() {
         Ui.GraphStackV g = graphStack;
         List<List<Double>> snap = g == null ? null : g.snapshotData();
-        List<Xls.Sheet> out = new ArrayList<Xls.Sheet>();
-        out.add(buildArrExtraSheet(ARR_EXTRA_LEFT_SHEET, ARR_EXTRA_LEFT, ARR_LEFT_FIRST_ROW, snap));
-        out.add(buildArrExtraSheet(ARR_EXTRA_RIGHT_SHEET, ARR_EXTRA_RIGHT, ARR_RIGHT_FIRST_ROW, snap));
+        List<ArrayCapture.ExtraColumn> out = new ArrayList<ArrayCapture.ExtraColumn>();
+        appendArrExtraColumns(out, ARR_EXTRA_LEFT, ARR_LEFT_FIRST_ROW, snap);
+        appendArrExtraColumns(out, ARR_EXTRA_RIGHT, ARR_RIGHT_FIRST_ROW, snap);
         return out;
     }
 
-    private static Xls.Sheet buildArrExtraSheet(String sheetName, ArrExtraCh[] list, int firstRow,
-                                                List<List<Double>> snap) {
-        Xls.Sheet sh = new Xls.Sheet(sheetName);
-        Object[] head = new Object[list.length];
-        Object[] desc = new Object[list.length];
-        List<List<Double>> series = new ArrayList<List<Double>>();
-        int max = 0;
+    private static void appendArrExtraColumns(List<ArrayCapture.ExtraColumn> out, ArrExtraCh[] list,
+                                              int firstRow, List<List<Double>> snap) {
         for (int k = 0; k < list.length; k++) {
             ArrExtraCh ch = list[k];
-            head[k] = ch.name;
-            desc[k] = arrLabelDesc(arrExtraFullDesc(ch), ch.side);
             List<Double> s = (snap != null && firstRow + k < snap.size()) ? snap.get(firstRow + k) : null;
-            series.add(s);
-            if (s != null && s.size() > max) max = s.size();
+            out.add(new ArrayCapture.ExtraColumn(ch.name,
+                    arrLabelDesc(arrExtraFullDesc(ch), ch.side), s));
         }
-        sh.add(head);
-        sh.add(desc);
-        int lim = Math.min(ArrayCapture.ROWS, max);
-        for (int r = 0; r < lim; r++) {
-            Object[] row = new Object[list.length];
-            for (int k = 0; k < list.length; k++) {
-                List<Double> s = series.get(k);
-                row[k] = (s != null && r < s.size()) ? s.get(r) : "";
-            }
-            sh.add(row);
-        }
-        return sh;
     }
 
     /** Показать в графиках МАССИВ данные из открытого файла: верхние 20 каналов и, если есть,
@@ -1616,6 +1595,7 @@ public class MainActivity extends Activity implements CanLink.Events {
                         if (rows.isEmpty()) throw new Exception("файл пустой");
                         if (!isArchiveRows(rows)) {
                             matrix = ArrayFile.parseRows(rows);
+                            if (matrix != null) extra = ArrayFile.parseExtraRows(rows);
                         }
                     }
                     if (matrix != null) {

@@ -272,6 +272,30 @@ final class Xls {
         writeU16(dim, maxCol + 1);
         writeU16(dim, 0);
         rec(o, 0x0200, dim.toByteArray());
+        // Ширина каждого столбца по самому длинному содержимому (обозначение/пояснение/число).
+        if (maxCol >= 0) {
+            int[] maxChars = new int[maxCol + 1];
+            for (int r = 0; r < sh.rows.size(); r++) {
+                List<Object> row = sh.rows.get(r);
+                int lim = Math.min(row.size(), maxCol + 1);
+                for (int c = 0; c < lim; c++) {
+                    String txt = cellText(row.get(c));
+                    if (txt.length() > maxChars[c]) maxChars[c] = txt.length();
+                }
+            }
+            for (int c = 0; c <= maxCol; c++) {
+                int chars = maxChars[c] + 2;   // небольшой отступ, чтобы текст не обрезался
+                if (chars < 1) chars = 1;
+                if (chars > 255) chars = 255;
+                ByteArrayOutputStream ci = new ByteArrayOutputStream();
+                writeU16(ci, c);
+                writeU16(ci, c);
+                writeU16(ci, chars * 256);
+                writeU16(ci, 0);            // ixfe
+                writeU16(ci, 0);            // grbit
+                rec(o, 0x007D, ci.toByteArray()); // COLINFO
+            }
+        }
         for (int r = 0; r < sh.rows.size(); r++) {
             List<Object> row = sh.rows.get(r);
             int firstCol = -1, lastCol = -1;
@@ -319,6 +343,18 @@ final class Xls {
         }
         rec(o, 0x000A, new byte[0]);
         return o.toByteArray();
+    }
+
+    private static String cellText(Object v) {
+        if (v == null) return "";
+        if (v instanceof String) return (String) v;
+        if (v instanceof Number) {
+            double d = ((Number) v).doubleValue();
+            if (Double.isNaN(d) || Double.isInfinite(d)) return "";
+            if (d == Math.rint(d) && Math.abs(d) < 1e15) return String.valueOf((long) d);
+            return String.valueOf(d);
+        }
+        return String.valueOf(v);
     }
 
     // ------------------------------------------------------------------ low level
