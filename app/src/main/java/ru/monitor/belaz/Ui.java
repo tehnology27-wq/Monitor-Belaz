@@ -476,6 +476,7 @@ final class Ui {
         String text = "";
         int bg = FACE;
         int fg = BLACK;
+        int progress = -1;
         boolean down = false;
         Paint tp = textPaint(11, "MS Sans Serif", true, false);
         final Paint p = newPaint(0);
@@ -496,6 +497,15 @@ final class Ui {
         void setBg(int c) {
             if (bg != c) {
                 bg = c;
+                invalidate();
+            }
+        }
+
+        /** Показывает кнопку как строку состояния: зелёная заливка прогресса 0..100; -1 - обычная кнопка. */
+        void setProgress(int pct) {
+            int v = pct < 0 ? -1 : Math.max(0, Math.min(100, pct));
+            if (progress != v) {
+                progress = v;
                 invalidate();
             }
         }
@@ -544,10 +554,14 @@ final class Ui {
             p.setStyle(Paint.Style.FILL);
             p.setColor(bg);
             c.drawRect(0, 0, w, h, p);
+            if (progress >= 0) {
+                p.setColor(0xFF00C000);
+                c.drawRect(0, 0, w * progress / 100f, h, p);
+            }
             int k = down ? 2 : 1;
             bevel(c, p, 0, 0, w, h, k, 1);
             if (h >= 18) bevel(c, p, 1, 1, w - 1, h - 1, k, 1);
-            tp.setColor(readable(fg, bg));
+            tp.setColor(progress >= 0 ? WHITE : readable(fg, bg));
             int o = down ? 1 : 0;
             drawText(c, tp, text, 2 + o, o, w - 2 + o, h + o, 2);
         }

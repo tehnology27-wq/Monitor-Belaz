@@ -96,6 +96,8 @@ public class MainActivity extends Activity implements CanLink.Events {
     private String[] arrLiveNotes = new String[0];
     private String[] arrFileNotes = new String[0];
     private Ui.BtnV arrStartBtn;
+    private Ui.BtnV arrDlBtn;
+    private int arrDlShownPct = -1;
     private Ui.CheckV arrLockChk;
     // Запись текущих показаний (кнопка Старт/Стоп на МАССИВ): каждые 500 отсчётов - отдельный XLS
     private static final int CUR_CHUNK = 500;
@@ -651,7 +653,7 @@ public class MainActivity extends Activity implements CanLink.Events {
         };
         // Компактные элементы управления - все в левом верхнем углу страницы
         root.addView(arrEditN, new Ui.Abs.LP(8, 6, 46, 26));
-        arrButton(root, "Скачать массив", 58, 6, 118, 26, new View.OnClickListener() {
+        arrDlBtn = arrButton(root, "Скачать массив", 58, 6, 118, 26, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 int n = parseInt(arrEditN.getText().toString(), 0);
                 requestOscillogram(n, "МАССИВ");
@@ -3092,6 +3094,7 @@ public class MainActivity extends Activity implements CanLink.Events {
                 List<ArrayCapture.Out> outs = arr.flushComplete();
                 outs.addAll(arr.flush(now, 3000, false));
                 saveOuts(outs);
+                updateArrDownloadButton();
                 String dropped = arr.takeDropNotes();
                 if (dropped != null) arrLog(dropped);
                 if (arr.archiveVersion() != archShownVersion) {
@@ -3110,6 +3113,26 @@ public class MainActivity extends Activity implements CanLink.Events {
             h.postDelayed(this, 200);
         }
     };
+
+    /** Кнопка «Скачать массив» на время приёма массива показывает прогресс, затем возвращается к исходному виду. */
+    private void updateArrDownloadButton() {
+        if (arrDlBtn == null) return;
+        boolean dl = arr.active(0x0110);
+        int pct = dl ? arr.percent(0x0110) : -1;
+        if (pct == arrDlShownPct) return;
+        arrDlShownPct = pct;
+        if (pct >= 0) {
+            arrDlBtn.setProgress(pct);
+            arrDlBtn.fg = Ui.WHITE;
+            arrDlBtn.setFont(10, "MS Sans Serif", true, false);
+            arrDlBtn.setText("Скачивание " + pct + "%");
+        } else {
+            arrDlBtn.setProgress(-1);
+            arrDlBtn.fg = 0xFFFFFF00;
+            arrDlBtn.setFont(12, "MS Sans Serif", true, false);
+            arrDlBtn.setText("Скачать массив");
+        }
+    }
 
     private void saveOuts(final List<ArrayCapture.Out> outs) {
         if (outs.isEmpty()) return;
