@@ -634,8 +634,8 @@ public class MainActivity extends Activity implements CanLink.Events {
         root.bg = 0xFFFFFFE1;
         root.bo = 1;
         root.bw = 1;
-        // Все элементы страницы выровнены по левому краю кнопки КАБИНА (win x=4):
-        // они лежат левее панели root, поэтому отключаем обрезание по границам.
+        // Все элементы страницы выровнены по левому краю кнопки/надписи «МАССИВ»
+        // в верхней навигации (win x=304; локально в root это x=287).
         root.setClipChildren(false);
         panel1.setClipChildren(false);
         pages[P_ARR] = root;
@@ -654,24 +654,24 @@ public class MainActivity extends Activity implements CanLink.Events {
             }
         };
         // Компактные элементы управления - все в левом верхнем углу страницы
-        root.addView(arrEditN, new Ui.Abs.LP(-13, 6, 46, 26));
-        arrDlBtn = arrButton(root, "Скачать массив", 37, 6, 118, 26, new View.OnClickListener() {
+        root.addView(arrEditN, new Ui.Abs.LP(287, 6, 46, 26));
+        arrDlBtn = arrButton(root, "Скачать массив", 337, 6, 118, 26, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 int n = parseInt(arrEditN.getText().toString(), 0);
                 requestOscillogram(n, "МАССИВ");
             }
         });
-        arrButton(root, "Сохранить осциллограмму", 159, 6, 166, 26, new View.OnClickListener() {
+        arrButton(root, "Сохранить осциллограмму", 459, 6, 166, 26, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 saveOscillogramExplicit();
             }
         });
-        arrButton(root, "Открыть массив", 329, 6, 116, 26, new View.OnClickListener() {
+        arrButton(root, "Открыть массив", 629, 6, 116, 26, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 showArrayFilePicker();
             }
         });
-        arrStartBtn = arrButton(root, "Старт", 296, 33, 86, 20, new View.OnClickListener() {
+        arrStartBtn = arrButton(root, "Старт", 500, 33, 86, 20, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (recOn) stopCurrentReadings(); else startCurrentReadings();
             }
@@ -692,9 +692,9 @@ public class MainActivity extends Activity implements CanLink.Events {
             }
         });
         int lockW = (int) Math.ceil(arrLockChk.tp.measureText(arrLockChk.text)) + 26;
-        root.addView(arrLockChk, new Ui.Abs.LP(-13, 34, lockW, 18));
+        root.addView(arrLockChk, new Ui.Abs.LP(287, 34, lockW, 18));
         Ui.Abs.LP startLp = (Ui.Abs.LP) arrStartBtn.getLayoutParams();
-        startLp.x = -13 + lockW + 8;
+        startLp.x = 287 + lockW + 8;
         root.post(new Runnable() {
             @Override public void run() { positionArrLockChk(); }
         });
@@ -742,9 +742,9 @@ public class MainActivity extends Activity implements CanLink.Events {
         }
         graphStack.setLabels(glabels, gheaders);
         graphStack.setEmptyNotes(arrLiveNotes);
-        // Контейнер графиков выровнен по левому краю кнопки КАБИНА (win x=4),
-        // поля графиков начинаются от левой границы контейнера.
-        root.addView(graphStack, new Ui.Abs.LP(-13, 55, 909, 549));
+        // Контейнер графиков выровнен по левому краю кнопки/надписи «МАССИВ»
+        // (win x=304), поля графиков начинаются от левой границы контейнера.
+        root.addView(graphStack, new Ui.Abs.LP(287, 55, 609, 549));
 
         // При сохранении массива дописываем вправо столбцы со всеми переменными обоих инверторов.
         arr.setExtraProvider(new ArrayCapture.ExtraProvider() {
@@ -3119,7 +3119,7 @@ public class MainActivity extends Activity implements CanLink.Events {
         }
     };
 
-    /** Флажок «Фиксация вертикальной линии» - по левому краю кнопки КАБИНА (win x=4). */
+    /** Флажок «Фиксация вертикальной линии» - по левому краю кнопки/надписи «МАССИВ» (win x=304). */
     private void positionArrLockChk() {
         if (arrLockChk == null || !(arrLockChk.getParent() instanceof View)) return;
         View parent = (View) arrLockChk.getParent();
@@ -3130,8 +3130,8 @@ public class MainActivity extends Activity implements CanLink.Events {
             android.view.ViewParent vp = v.getParent();
             v = vp instanceof View ? (View) vp : null;
         }
-        // Кнопка КАБИНА лежит в win с x=4; base - смещение root в координатах win.
-        int x = 4 - Math.round(base);
+        // Кнопка «МАССИВ» лежит в win с x=304; base - смещение root в координатах win.
+        int x = 304 - Math.round(base);
         Ui.Abs.LP lp = (Ui.Abs.LP) arrLockChk.getLayoutParams();
         boolean moved = false;
         if (x != arrLockX) {
