@@ -100,6 +100,9 @@ public class MainActivity extends Activity implements CanLink.Events {
     private int arrDlShownPct = -1;
     private Ui.CheckV arrLockChk;
     private int arrLockX = Integer.MIN_VALUE;
+    // Левый край содержимого страницы МАССИВ (локально в root): вычисляется по левому краю
+    // надписи «МАССИВ» в чёрной строке заголовка PanelHead.
+    private int arrLeftX = 287;
     // Запись текущих показаний (кнопка Старт/Стоп на МАССИВ): каждые 500 отсчётов - отдельный XLS
     private static final int CUR_CHUNK = 500;
     private final Object recLock = new Object();
@@ -634,10 +637,16 @@ public class MainActivity extends Activity implements CanLink.Events {
         root.bg = 0xFFFFFFE1;
         root.bo = 1;
         root.bw = 1;
-        // Все элементы страницы выровнены по левому краю кнопки/надписи «МАССИВ»
-        // в верхней навигации (win x=304; локально в root это x=287).
+        // Все элементы страницы выровнены по левому краю надписи «МАССИВ»
+        // в чёрной строке заголовка (PanelHead, win x=9, ширина 910, текст по центру).
         root.setClipChildren(false);
         panel1.setClipChildren(false);
+        float headTextW = head != null ? head.tp.measureText("МАССИВ") : 0f;
+        int arrLeftWin = Math.round(8f + 1f + (910f - headTextW) / 2f);
+        arrLeftX = arrLeftWin - 17; // root лежит в win с x = 8 (panel1) + 9
+        int arrLeft = arrLeftX;
+        int stackW = 913 - arrLeftWin;
+        if (stackW < 100) stackW = 100;
         pages[P_ARR] = root;
         panel1.addView(root, new Ui.Abs.LP(9, 24, 906, 609));
 
@@ -654,19 +663,19 @@ public class MainActivity extends Activity implements CanLink.Events {
             }
         };
         // Компактные элементы управления - все в левом верхнем углу страницы
-        root.addView(arrEditN, new Ui.Abs.LP(287, 6, 46, 26));
-        arrDlBtn = arrButton(root, "Скачать массив", 337, 6, 118, 26, new View.OnClickListener() {
+        root.addView(arrEditN, new Ui.Abs.LP(arrLeft, 6, 46, 26));
+        arrDlBtn = arrButton(root, "Скачать массив", arrLeft + 50, 6, 118, 26, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 int n = parseInt(arrEditN.getText().toString(), 0);
                 requestOscillogram(n, "МАССИВ");
             }
         });
-        arrButton(root, "Сохранить осциллограмму", 459, 6, 166, 26, new View.OnClickListener() {
+        arrButton(root, "Сохранить осциллограмму", arrLeft + 172, 6, 166, 26, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 saveOscillogramExplicit();
             }
         });
-        arrButton(root, "Открыть массив", 629, 6, 116, 26, new View.OnClickListener() {
+        arrButton(root, "Открыть массив", arrLeft + 342, 6, 116, 26, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 showArrayFilePicker();
             }
@@ -692,9 +701,9 @@ public class MainActivity extends Activity implements CanLink.Events {
             }
         });
         int lockW = (int) Math.ceil(arrLockChk.tp.measureText(arrLockChk.text)) + 26;
-        root.addView(arrLockChk, new Ui.Abs.LP(287, 34, lockW, 18));
+        root.addView(arrLockChk, new Ui.Abs.LP(arrLeft, 34, lockW, 18));
         Ui.Abs.LP startLp = (Ui.Abs.LP) arrStartBtn.getLayoutParams();
-        startLp.x = 287 + lockW + 8;
+        startLp.x = arrLeft + lockW + 8;
         root.post(new Runnable() {
             @Override public void run() { positionArrLockChk(); }
         });
@@ -742,9 +751,9 @@ public class MainActivity extends Activity implements CanLink.Events {
         }
         graphStack.setLabels(glabels, gheaders);
         graphStack.setEmptyNotes(arrLiveNotes);
-        // Контейнер графиков выровнен по левому краю кнопки/надписи «МАССИВ»
-        // (win x=304), поля графиков начинаются от левой границы контейнера.
-        root.addView(graphStack, new Ui.Abs.LP(287, 55, 609, 549));
+        // Контейнер графиков выровнен по левому краю надписи «МАССИВ» в заголовке,
+        // поля графиков начинаются от левой границы контейнера.
+        root.addView(graphStack, new Ui.Abs.LP(arrLeft, 55, stackW, 549));
 
         // При сохранении массива дописываем вправо столбцы со всеми переменными обоих инверторов.
         arr.setExtraProvider(new ArrayCapture.ExtraProvider() {
@@ -3119,19 +3128,11 @@ public class MainActivity extends Activity implements CanLink.Events {
         }
     };
 
-    /** Флажок «Фиксация вертикальной линии» - по левому краю кнопки/надписи «МАССИВ» (win x=304). */
+    /** Флажок «Фиксация вертикальной линии» - по левому краю надписи «МАССИВ» в заголовке. */
     private void positionArrLockChk() {
         if (arrLockChk == null || !(arrLockChk.getParent() instanceof View)) return;
-        View parent = (View) arrLockChk.getParent();
-        float base = 0f;
-        View v = parent;
-        while (v != null) {
-            base += v.getLeft();
-            android.view.ViewParent vp = v.getParent();
-            v = vp instanceof View ? (View) vp : null;
-        }
-        // Кнопка «МАССИВ» лежит в win с x=304; base - смещение root в координатах win.
-        int x = 304 - Math.round(base);
+        // Левая граница надписи «МАССИВ» в чёрной строке заголовка уже учтена в arrLeftX.
+        int x = arrLeftX;
         Ui.Abs.LP lp = (Ui.Abs.LP) arrLockChk.getLayoutParams();
         boolean moved = false;
         if (x != arrLockX) {
