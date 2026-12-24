@@ -768,6 +768,9 @@ public class MainActivity extends Activity implements CanLink.Events {
             public boolean onTouch(View v, MotionEvent e) {
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN) {
+                    // Верхняя часть страницы (по кнопку «Старт» включительно) зафиксирована:
+                    // свайп по ней не прокручивает графики.
+                    if (e.getY() < 55f) return false;
                     lastY = e.getY();
                     return true;
                 } else if (a == MotionEvent.ACTION_MOVE) {

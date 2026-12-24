@@ -1233,6 +1233,10 @@ final class Ui {
         protected void onDraw(Canvas c) {
             int w = getWidth();
             int h = getHeight();
+            // Клипуем прокручиваемое содержимое строго по области графиков: верхняя часть
+            // страницы (кнопки, фиксация, «Старт») остаётся на месте и не перекрывается.
+            c.save();
+            c.clipRect(0, 0, w, h);
             p_fill(c, w, h);
             float gx = graphX();
             float gw = graphW(w, gx);
@@ -1339,6 +1343,7 @@ final class Ui {
                     drawText(c, valTp, txt, bx, by, bx + bw, by + bh, 2);
                 }
             }
+            c.restore();
         }
 
         private float graphLabelBaseline(float gt) {
