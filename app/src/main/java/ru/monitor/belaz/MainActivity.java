@@ -978,12 +978,24 @@ public class MainActivity extends Activity implements CanLink.Events {
             arrLog("Просмотр архива: принятого архива нет");
             return;
         }
-        java.util.List<Object[]> rows = ArrayCapture.archiveRows(buf);
+        java.util.List<Object[]> raw = ArrayCapture.archiveRows(buf);
+        String[] heads = new String[raw.isEmpty() ? 0 : raw.get(0).length];
+        if (!raw.isEmpty()) {
+            for (int i = 0; i < heads.length; i++) heads[i] = raw.get(0)[i] == null ? "" : String.valueOf(raw.get(0)[i]);
+        }
+        java.util.List<String[]> recs = new ArrayList<String[]>();
+        for (int r = 1; r < raw.size(); r++) {
+            Object[] row = raw.get(r);
+            String[] a = new String[row.length];
+            for (int i = 0; i < row.length; i++) a[i] = row[i] == null ? "" : String.valueOf(row[i]);
+            recs.add(a);
+        }
+        java.util.List<String[]> rows = buildArchiveDisplayRows(heads, recs);
         StringBuilder sb = new StringBuilder();
-        for (Object[] row : rows) {
+        for (String[] row : rows) {
             for (int i = 0; i < row.length; i++) {
                 if (i > 0) sb.append(" | ");
-                sb.append(row[i] == null ? "" : row[i].toString());
+                sb.append(row[i] == null ? "" : row[i]);
             }
             sb.append("\n");
         }
@@ -1190,11 +1202,13 @@ public class MainActivity extends Activity implements CanLink.Events {
     }
 
     /**
-     * Строки для таблицы «Архив аварий» в формате Лист1.xlsx: Номер, Источник, N массива аварии,
-     * ДД.ММ.ГГ, ЧЧ.ММ.СС, Перечень аварий. Всегда ровно 50 строк (недостающие - пустые).
-     * «Перечень аварий» берётся из CSV/XLS как есть либо расшифровывается из FaultCode1..5.
+     * Записи архива для показа: Номер, Источник, N массива аварии, ДД.ММ.ГГ, ЧЧ.ММ.СС,
+     * Перечень аварий - только пояснения текстом, без кодов.
+     * Источник данных может быть в формате оригинала (6 столбцов; пояснения идут отдельными
+     * строками только с последним столбцом) либо в старом формате приложения с FaultCode1..5
+     * (тогда перечень расшифровывается по битам с таблицами Monitor.exe).
      */
-    private static List<String[]> buildArchiveShowRows(String[] heads, List<String[]> rows) {
+    private static List<String[]> buildArchiveDisplayRows(String[] heads, List<String[]> rows) {
         int iNum = findHead(heads, "номер");
         int iSrc = findHead(heads, "источник");
         int iArr = findHead(heads, "n массива", "массива аварии");
@@ -1206,37 +1220,65 @@ public class MainActivity extends Activity implements CanLink.Events {
         if (iArr < 0) iArr = 2;
         if (iDate < 0) iDate = 3;
         if (iTime < 0) iTime = 4;
+        if (iList < 0) iList = 5;
         int[] codeIdx = new int[5];
         int nCodes = 0;
-        if (iList < 0 && heads != null) {
+        boolean hasCodes = false;
+        if (heads != null && findHead(heads, "перечень аварий") < 0) {
             for (int k = 1; k <= 5; k++) {
                 int ci = findHead(heads, "faultcode" + k);
-                if (ci >= 0) codeIdx[nCodes++] = ci;
+                if (ci >= 0) {
+                    codeIdx[nCodes++] = ci;
+                    hasCodes = true;
+                }
             }
         }
-        List<String[]> out = new ArrayList<String[]>(ARCH_SHOW_ROWS);
-        if (rows != null) {
-            for (int r = 0; r < rows.size() && out.size() < ARCH_SHOW_ROWS; r++) {
-                String[] row = rows.get(r);
-                if (row == null) continue;
+        List<String[]> out = new ArrayList<String[]>();
+        if (rows == null) return out;
+        String[] cur = null;
+        for (int r = 0; r < rows.size(); r++) {
+            String[] row = rows.get(r);
+            if (row == null) continue;
+            if (hasCodes) {
                 String[] o = new String[ARCH_HEADS_DEFAULT.length];
                 o[0] = cellAt(row, iNum);
                 o[1] = cellAt(row, iSrc);
                 o[2] = cellAt(row, iArr);
                 o[3] = cellAt(row, iDate);
                 o[4] = cellAt(row, iTime);
-                if (iList >= 0) {
-                    o[5] = cellAt(row, iList);
-                } else if (nCodes > 0) {
-                    String[] codes = new String[nCodes];
-                    for (int k = 0; k < nCodes; k++) codes[k] = cellAt(row, codeIdx[k]);
-                    o[5] = decodeAlarmList(o[1], codes);
-                } else {
-                    o[5] = "";
-                }
+                String[] codes = new String[nCodes];
+                for (int k = 0; k < nCodes; k++) codes[k] = cellAt(row, codeIdx[k]);
+                o[5] = decodeAlarmList(o[1], codes);
                 out.add(o);
+                cur = o;
+            } else {
+                String num = cellAt(row, iNum);
+                String list = cellAt(row, iList);
+                boolean hasMain = num.length() > 0 || cellAt(row, iSrc).length() > 0
+                        || cellAt(row, iDate).length() > 0 || cellAt(row, iTime).length() > 0;
+                if (hasMain) {
+                    String[] o = new String[ARCH_HEADS_DEFAULT.length];
+                    o[0] = num;
+                    o[1] = cellAt(row, iSrc);
+                    o[2] = cellAt(row, iArr);
+                    o[3] = cellAt(row, iDate);
+                    o[4] = cellAt(row, iTime);
+                    o[5] = list;
+                    out.add(o);
+                    cur = o;
+                } else if (list.length() > 0 && cur != null) {
+                    cur[5] = cur[5].length() > 0 ? cur[5] + " / " + list : list;
+                }
             }
         }
+        return out;
+    }
+
+    /** Строки таблицы КАБИНА: первые 50 записей архива, недостающие - пустые. */
+    private static List<String[]> buildArchiveShowRows(String[] heads, List<String[]> rows) {
+        List<String[]> disp = buildArchiveDisplayRows(heads, rows);
+        List<String[]> out = new ArrayList<String[]>(ARCH_SHOW_ROWS);
+        for (int r = 0; r < disp.size() && out.size() < ARCH_SHOW_ROWS; r++) out.add(disp.get(r));
         while (out.size() < ARCH_SHOW_ROWS) {
             out.add(new String[]{"", "", "", "", "", ""});
         }
@@ -1259,58 +1301,31 @@ public class MainActivity extends Activity implements CanLink.Events {
         sb.append(s);
     }
 
-    private static String[] decodeFault2(int w) {
-        switch (w) {
-            case 0x2133:
-                return new String[]{"2:Отказ A26 И", "2:Отказ A25 И", "2:Отказ A24 И", "2:Отказ A23 И", "2:Отказ A22 И", "2:Отказ A29 Ч"};
-            case 0x2131:
-                return new String[]{"2:Отказ A26 И", "2:Отказ A24 И", "2:Отказ A23 И", "2:Отказ A22 И", "2:Отказ A29 Ч"};
-            case 0x0020:
-                return new String[]{"2:Отказ A23 И"};
-            case 0x3333:
-                return new String[]{"2:Отказ A6 И", "2:Отказ A5 И", "2:Отказ A4 И", "2:Отказ A3 И", "2:Отказ A2 И",
-                        "2:Отказ A1 И", "2:Отказ A7, А8 Ч", "2:Отказ A9, А10 Ч"};
-            default:
-                return null;
-        }
-    }
-
     /**
-     * «Перечень аварий» из кодов архива (как в Лист1.xlsx, снято с 0120 и Лист1.xlsx 24.12):
-     * СКТ - 8 строк датчиков; КК - пусто; инверторы - биты FaultCode1 и известные слова FaultCode2;
-     * нераспознанные коды показываются как FaultCodeN=XXXX.
+     * «Перечень аварий» из FaultCode1/FaultCode2 старого формата - только текстом, без кодов:
+     * биты FaultCode1 по таблице Monitor.exe, биты FaultCode2 - по таблице левого
+     * (Инвертор 1, A1..A10) или правого (Инвертор 2, A21..A29) инвертора.
+     * КК - пусто (как в оригинале); СКТ - обрывы датчиков.
      */
     private static String decodeAlarmList(String source, String[] codes) {
         String src = source == null ? "" : source.trim();
+        if (src.equals("КК")) return "";
         if (src.equals("СКТ")) {
-            return "Обр.датч.статора M2 / Обр.датч.стат.генер / Обр.датч.статора M1 / Обр.датч.подш.генер / "
-                    + "Обр.датч.2подш.M2 / Обр.датч.1подш.M2 / Обр.датч.2подш.M1 / Обр.датч.1подш.M1";
+            StringBuilder sb0 = new StringBuilder();
+            for (String l : ArrayCapture.SKT_OBR_TEXT) addAlarmLine(sb0, l.trim());
+            return sb0.toString();
         }
-        if (src.equals("КК") || codes == null || codes.length == 0) return "";
+        if (codes == null || codes.length == 0) return "";
         int fc1 = hexWord(codes[0]);
         int fc2 = codes.length > 1 ? hexWord(codes[1]) : 0;
         if (fc1 == 0 && fc2 == 0) return "";
         StringBuilder sb = new StringBuilder();
-        int[][] bits = {
-                {0x0004, 0}, {0x0008, 1}, {0x0020, 2}, {0x0040, 3}, {0x0080, 4}, {0x8000, 5}
-        };
-        String[] labels = {
-                "1:Нет возбужд генер", "1:Превышен ток ген.", "1:Превышен тока B",
-                "1:Превышен тока C", "1:Превышен напряжен", "1:ОТКЛИК ДРАЙВЕРОВ"
-        };
-        int known = 0;
-        for (int[] b : bits) {
-            known |= b[0];
-            if ((fc1 & b[0]) != 0) addAlarmLine(sb, labels[b[1]]);
+        for (int b = 0; b < 16; b++) {
+            if ((fc1 & (1 << b)) != 0) addAlarmLine(sb, ArrayCapture.FAULT1_TEXT[b].trim());
         }
-        if ((fc1 & ~known) != 0) addAlarmLine(sb, String.format(Locale.US, "FaultCode1=%04X", fc1));
-        if (fc2 != 0) {
-            String[] lines = decodeFault2(fc2);
-            if (lines != null) {
-                for (String l : lines) addAlarmLine(sb, l);
-            } else {
-                addAlarmLine(sb, String.format(Locale.US, "FaultCode2=%04X", fc2));
-            }
+        String[] tab2 = src.endsWith("1") ? ArrayCapture.FAULT2_LEFT_TEXT : ArrayCapture.FAULT2_RIGHT_TEXT;
+        for (int b = 0; b < 16; b++) {
+            if ((fc2 & (1 << b)) != 0) addAlarmLine(sb, tab2[b].trim());
         }
         return sb.toString();
     }
@@ -1384,7 +1399,7 @@ public class MainActivity extends Activity implements CanLink.Events {
                 if (c != null) {
                     while (c.moveToNext()) {
                         String nm = c.getString(1);
-                        if (nm == null || !(nm.toLowerCase(Locale.US).endsWith(".xls") || nm.toLowerCase(Locale.US).endsWith(".csv"))) continue;
+                        if (nm == null || !(nm.toLowerCase(Locale.US).endsWith(".xls") || nm.toLowerCase(Locale.US).endsWith(".xlsx") || nm.toLowerCase(Locale.US).endsWith(".csv"))) continue;
                         long id = c.getLong(0);
                         all.add(new ArchFile(nm, ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id), null, c.getLong(2)));
                     }
@@ -1407,7 +1422,7 @@ public class MainActivity extends Activity implements CanLink.Events {
                     });
                     for (File f : fs) {
                         String nm = f.getName().toLowerCase(Locale.US);
-                        if (f.isFile() && (nm.endsWith(".xls") || nm.endsWith(".csv"))) {
+                        if (f.isFile() && (nm.endsWith(".xls") || nm.endsWith(".xlsx") || nm.endsWith(".csv"))) {
                             all.add(new ArchFile(f.getName(), null, f, f.length()));
                         }
                     }
@@ -1437,7 +1452,7 @@ public class MainActivity extends Activity implements CanLink.Events {
             String low = f.name.toLowerCase(Locale.US);
             if (f.name.contains("_0120_") || low.contains("_archive")
                     || (low.contains("архив") && !low.contains("архив массива"))
-                    || isCsvArchiveName(f.name)) arch.add(f);
+                    || low.endsWith(".xlsx") || isCsvArchiveName(f.name)) arch.add(f);
         }
         return arch.isEmpty() ? all : arch;
     }
@@ -1448,7 +1463,7 @@ public class MainActivity extends Activity implements CanLink.Events {
         for (ArchFile f : all) {
             String low = f.name.toLowerCase(Locale.US);
             if (f.name.contains("_0110_") || f.name.contains("_0081_") || f.name.contains("_0082_")
-                    || low.contains("архив массива") || isArrayCsvName(f.name) || isCsvArchiveName(f.name)) arr.add(f);
+                    || low.contains("архив массива") || low.endsWith(".xlsx") || isArrayCsvName(f.name) || isCsvArchiveName(f.name)) arr.add(f);
         }
         return arr.isEmpty() ? all : arr;
     }
@@ -1545,6 +1560,7 @@ public class MainActivity extends Activity implements CanLink.Events {
                     in.close();
                     byte[] data = o.toByteArray();
                     final boolean xls = data.length >= 4 && (data[0] & 0xFF) == 0xD0 && (data[1] & 0xFF) == 0xCF;
+                    final boolean xlsx = XlsxReader.isXlsx(data);
                     List<String[]> rows = null;
                     double[][] matrix = null;
                     ArrayFile.Extra extra = null;
@@ -1553,7 +1569,7 @@ public class MainActivity extends Activity implements CanLink.Events {
                         if (sheets.isEmpty()) throw new Exception("в XLS не найдены листы");
                         List<String[]> main = null;
                         for (Map.Entry<String, List<String[]>> e : sheets.entrySet()) {
-                            if ("Архив аварий".equalsIgnoreCase(e.getKey())) {
+                            if ("Архив аварий".equalsIgnoreCase(e.getKey()) || "Customers".equalsIgnoreCase(e.getKey())) {
                                 main = e.getValue();
                                 break;
                             }
@@ -1565,6 +1581,13 @@ public class MainActivity extends Activity implements CanLink.Events {
                             matrix = ArrayFile.parseXlsSheets(sheets);
                             if (matrix != null) extra = ArrayFile.parseExtraSheets(sheets);
                             else rows = main;
+                        }
+                    } else if (xlsx) {
+                        rows = XlsxReader.readSheet(data);
+                        if (rows.isEmpty()) throw new Exception("файл пустой");
+                        if (!isArchiveRows(rows)) {
+                            matrix = ArrayFile.parseRows(rows);
+                            if (matrix != null) extra = ArrayFile.parseExtraRows(rows);
                         }
                     } else {
                         rows = parseTextArchive(data);
@@ -1587,8 +1610,14 @@ public class MainActivity extends Activity implements CanLink.Events {
                             else showArrayDialog(f, showRows);
                         }
                     });
+                    int recCount = rows.size();
+                    if (archive) {
+                        List<String[]> disp = buildArchiveDisplayRows(rows.get(0),
+                                new ArrayList<String[]>(rows.subList(1, rows.size())));
+                        recCount = disp.size();
+                    }
                     String s = (archive ? "Архив аварий открыт: " : "Файл открыт: ") + f.name
-                            + " (строк: " + (archive ? Math.max(0, rows.size() - 1) : rows.size()) + ")";
+                            + " (строк: " + (archive ? recCount : rows.size()) + ")";
                     toast(s);
                     arrLog(s);
                     if (!archive) arrLog("В файле " + f.name + " не найден массив 120x20 - показан как текст");
@@ -1636,16 +1665,17 @@ public class MainActivity extends Activity implements CanLink.Events {
                 || s.contains("перечень аварий") || s.contains("n массива");
     }
 
-    /** Таблица архива аварий из CSV (6 столбцов оригинала или 10 столбцов XLS-архива) в отдельном окне. */
+    /** Таблица архива аварий в отдельном окне: записи в формате оригинала с текстовыми пояснениями (без кодов). */
     private void showArchiveCsvDialog(final String fileName, List<String[]> parsed) {
         final List<String[]> rows = cleanRows(parsed);
+        if (rows.isEmpty()) return;
         final String[] heads = rows.get(0);
-        final List<String[]> data = new ArrayList<String[]>(rows.subList(1, rows.size()));
+        final List<String[]> data = buildArchiveDisplayRows(heads, new ArrayList<String[]>(rows.subList(1, rows.size())));
         Ui.GridV g = new Ui.GridV(this);
         g.stick = false;
         g.rh = 15;
         g.tp = Ui.textPaint(12, "MS Sans Serif", false, false);
-        g.heads = heads;
+        g.heads = ARCH_HEADS_DEFAULT;
         g.setRowsAuto(data);
         g.off = 0;
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -1724,7 +1754,9 @@ public class MainActivity extends Activity implements CanLink.Events {
                     in.close();
                     data = o.toByteArray();
                     List<String[]> rows;
-                    if (data.length >= 4 && (data[0] & 0xFF) == 0xD0 && (data[1] & 0xFF) == 0xCF) {
+                    if (XlsxReader.isXlsx(data)) {
+                        rows = XlsxReader.readSheet(data);
+                    } else if (data.length >= 4 && (data[0] & 0xFF) == 0xD0 && (data[1] & 0xFF) == 0xCF) {
                         rows = XlsReader.readSheet(data);
                     } else {
                         rows = parseTextArchive(data);

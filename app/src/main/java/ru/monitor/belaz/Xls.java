@@ -20,6 +20,8 @@ final class Xls {
     static final class Sheet {
         final String name;
         final List<List<Object>> rows = new ArrayList<List<Object>>();
+        /** Ширины столбцов в символах (если заданы - вместо автоматических по содержимому). */
+        int[] colWidths;
 
         Sheet(String name) {
             this.name = sanitizeName(name);
@@ -61,6 +63,7 @@ final class Xls {
             }
             Sheet c = new Sheet(nm);
             c.rows.addAll(s.rows);
+            c.colWidths = s.colWidths;
             sheets.add(c);
         }
         if (sheets.isEmpty()) sheets.add(new Sheet("Лист1"));
@@ -284,7 +287,12 @@ final class Xls {
                 }
             }
             for (int c = 0; c <= maxCol; c++) {
-                int chars = maxChars[c] + 2;   // небольшой отступ, чтобы текст не обрезался
+                int chars;
+                if (sh.colWidths != null && c < sh.colWidths.length && sh.colWidths[c] > 0) {
+                    chars = sh.colWidths[c];
+                } else {
+                    chars = maxChars[c] + 2;   // небольшой отступ, чтобы текст не обрезался
+                }
                 if (chars < 1) chars = 1;
                 if (chars > 255) chars = 255;
                 ByteArrayOutputStream ci = new ByteArrayOutputStream();

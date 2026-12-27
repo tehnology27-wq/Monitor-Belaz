@@ -64,6 +64,77 @@ final class ArrayCapture {
             "Управление ШИМ фазы А"};
     private static final double[] DIV = {-1, 4.096, 4.096, 0, 0, 0, 0, 0, 2.8, 2.8, 2.8, 2.8, 2.8, 2.8, 2.8, 6.6667, 6.6667, 0, 6.6667, 0};
 
+    // Тексты пояснений аварий - ровно как строки в Monitor.exe (21 символ: ведущий пробел,
+    // текст и добивка пробелами) и в Лист1.xlsx оригинала. Таблицы сняты с Monitor.exe
+    // (в т.ч. Monitor_28_12_16 из ELEKTROSILA для БелАЗ-7513х/7517х/7518х/7530х):
+    // FAULT1_TEXT - биты 0..15 FaultCode1; FAULT2_LEFT/RIGHT_TEXT - биты 0..15 FaultCode2
+    // левого (1-го) и правого (2-го) инвертора. Сверено с Лист1.xlsx 26.12, 24.12 и 23.12
+    // (все записи инверторов и КК совпали полностью).
+    static final String[] FAULT1_TEXT = {
+            " 1:\u041D\u0435\u0442 \u043D\u0443\u043B\u044F \u0442\u043E\u043A\u0430 A   ",
+            " 1:\u041D\u0435\u0442 \u043D\u0443\u043B\u044F \u0442\u043E\u043A\u0430 B   ",
+            " 1:\u041D\u0435\u0442 \u0432\u043E\u0437\u0431\u0443\u0436\u0434 \u0433\u0435\u043D\u0435\u0440 ",
+            " 1:\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u0442\u043E\u043A \u0433\u0435\u043D. ",
+            " 1:\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u0442\u043E\u043A\u0430 \u0410   ",
+            " 1:\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u0442\u043E\u043A\u0430 B   ",
+            " 1:\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u0442\u043E\u043A\u0430 C   ",
+            " 1:\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u043D\u0430\u043F\u0440\u044F\u0436\u0435\u043D ",
+            " 1:\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u0438 ",
+            " 1:\u041A\u043E\u0440\u043F\u0443\u0441            ",
+            " 1:\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u0442\u043E\u043A \u0432\u043E\u0437\u0431 ",
+            " 1:\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0421\u0422\u041E\u041F      ",
+            " 1:\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437  ",
+            " 1:\u041E\u0442\u043A\u043B\u044E\u0447\u0435\u043D \u0441\u0438\u043B \u0430\u0432\u0442  ",
+            " 1:\u041A\u0417 \u043D\u0430 \u0448\u0438\u043D\u0430\u0445       ",
+            " 1:\u041E\u0422\u041A\u041B\u0418\u041A \u0414\u0420\u0410\u0419\u0412\u0415\u0420\u041E\u0412  ",
+    };
+    static final String[] FAULT2_LEFT_TEXT = {
+            " 2:\u041E\u0442\u043A\u0430\u0437 A6 \u0418        ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A5 \u0418        ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043019          ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043020          ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A4 \u0418        ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A3 \u0418        ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043023          ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043024          ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A2 \u0418        ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A1 \u0418        ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043027          ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043028          ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A7, \u04108 \u0427    ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A9, \u041010 \u0427   ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 31          ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043032          ",
+    };
+    static final String[] FAULT2_RIGHT_TEXT = {
+            " 2:\u041E\u0442\u043A\u0430\u0437 A26 \u0418       ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A25 \u0418       ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043019          ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043020          ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A24 \u0418       ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A23 \u0418       ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043023          ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043024          ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A22 \u0418       ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A21 \u0418       ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043027          ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043028          ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A27, \u041028 \u0427  ",
+            " 2:\u041E\u0442\u043A\u0430\u0437 A29 \u0427       ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043031          ",
+            " 2:\u041E\u0448\u0438\u0431\u043A\u043032          ",
+    };
+    static final String[] SKT_OBR_TEXT = {
+            " \u041E\u0431\u0440.\u0434\u0430\u0442\u0447.\u0441\u0442\u0430\u0442\u043E\u0440\u0430 M2 ",
+            " \u041E\u0431\u0440.\u0434\u0430\u0442\u0447.\u0441\u0442\u0430\u0442.\u0433\u0435\u043D\u0435\u0440 ",
+            " \u041E\u0431\u0440.\u0434\u0430\u0442\u0447.\u0441\u0442\u0430\u0442\u043E\u0440\u0430 M1 ",
+            " \u041E\u0431\u0440.\u0434\u0430\u0442\u0447.\u043F\u043E\u0434\u0448.\u0433\u0435\u043D\u0435\u0440 ",
+            " \u041E\u0431\u0440.\u0434\u0430\u0442\u0447.2\u043F\u043E\u0434\u0448.M2   ",
+            " \u041E\u0431\u0440.\u0434\u0430\u0442\u0447.1\u043F\u043E\u0434\u0448.M2   ",
+            " \u041E\u0431\u0440.\u0434\u0430\u0442\u0447.2\u043F\u043E\u0434\u0448.M1   ",
+            " \u041E\u0431\u0440.\u0434\u0430\u0442\u0447.1\u043F\u043E\u0434\u0448.M1   ",
+    };
+
     /** Дополнительный столбец единого листа массива: обозначение, пояснение, точки графика.
      *  В файле идёт вправо после 20 основных переменных (сначала левый, затем правый инвертор). */
     static final class ExtraColumn {
@@ -429,11 +500,44 @@ final class ArrayCapture {
         return String.format(Locale.US, "%04X", (r[a] & 0xFF) | ((r[a + 1] & 0xFF) << 8));
     }
 
-    /** Таблица архива аварий: 100 записей по 32 байта (строки для XLS и для просмотра на экране). */
+    private static int u16(byte[] r, int a) {
+        return (r[a] & 0xFF) | ((r[a + 1] & 0xFF) << 8);
+    }
+
+    /**
+     * Пояснения аварий одной записи (32 байта) - строки ровно как в оригинале (21 символ).
+     * Источник в байте 2 (младший полубайт): 1 - Инвертор 2, 2 - Инвертор 1, 4 - СКТ, 8 - КК.
+     * Инверторы: биты FaultCode1 (слова на смещении 12) и FaultCode2 (14; таблица левого
+     * инвертора для источника 2, правого - для источника 1). КК - без пояснений, как в оригинале.
+     * Для СКТ полной пословной расшифровки полей записи не подтверждено: выводятся обрывы
+     * датчиков (как в Лист1.xlsx 24.12).
+     */
+    static List<String> alarmLines(byte[] r) {
+        List<String> out = new ArrayList<String>();
+        int src = r[2] & 0x0F;
+        if (src == 1 || src == 2) {
+            int fc1 = u16(r, 12);
+            int fc2 = u16(r, 14);
+            String[] tab2 = src == 2 ? FAULT2_LEFT_TEXT : FAULT2_RIGHT_TEXT;
+            for (int b = 0; b < 16; b++) if ((fc1 & (1 << b)) != 0) out.add(FAULT1_TEXT[b]);
+            for (int b = 0; b < 16; b++) if ((fc2 & (1 << b)) != 0) out.add(tab2[b]);
+        } else if (src == 4) {
+            out.addAll(Arrays.asList(SKT_OBR_TEXT));
+        }
+        return out;
+    }
+
+    /**
+     * Таблица архива аварий в формате Лист1.xlsx оригинала (лист Customers, 6 столбцов):
+     * строка заголовка, затем на каждую из 100 записей - основная строка
+     * (Номер, Источник, N массива аварии, ДД.ММ.ГГ, ЧЧ.ММ.СС, пусто) и следующие за ней
+     * строки только с пояснением в столбце «Перечень аварий» (по строке на пояснение).
+     * У КК и СКТ в «N массива аварии» - один пробел, как в оригинале.
+     */
     static List<Object[]> archiveRows(byte[] buf) {
         List<Object[]> rows = new ArrayList<Object[]>();
         rows.add(new Object[]{"Номер", "Источник", "N массива аварии", "ДД.ММ.ГГ", "ЧЧ.ММ.СС",
-                "FaultCode1", "FaultCode2", "FaultCode3", "FaultCode4", "FaultCode5"});
+                "Перечень аварий"});
         for (int i = 0; i < buf.length / 32; i++) {
             byte[] r = new byte[32];
             System.arraycopy(buf, i * 32, r, 0, 32);
@@ -443,42 +547,25 @@ final class ArrayCapture {
             String name = src == 2 ? "Инвертор 1" : src == 1 ? "Инвертор 2" : src == 4 ? "СКТ" : src == 8 ? "КК" : "";
             String arr = "";
             if ((src == 2 && (b2 & 0x20) != 0) || (src == 1 && (b2 & 0x10) != 0)) arr = "Массив N " + (r[3] & 0xFF);
-            String[] codes = new String[]{"", "", "", "", ""};
-            if (src == 1 || src == 2 || src == 8) {
-                codes[0] = w16(r, 12);
-                if (src != 8) codes[1] = w16(r, 14);
-            } else if (src == 4) {
-                codes[0] = w16(r, 28);
-                codes[1] = w16(r, 20);
-                codes[2] = w16(r, 22);
-                codes[3] = w16(r, 24);
-                codes[4] = w16(r, 26);
-            }
+            else if (src == 4 || src == 8) arr = " ";
             String date = hx(r[6]) + "." + hx(r[7]) + "." + hx(r[8]);
             String time = hx(r[9]) + "." + hx(r[10]) + "." + hx(r[11]);
-            rows.add(new Object[]{num, name, arr, date, time, codes[0], codes[1], codes[2], codes[3], codes[4]});
+            rows.add(new Object[]{String.valueOf(num), name, arr, date, time, ""});
+            for (String line : alarmLines(r)) {
+                rows.add(new Object[]{"", "", "", "", "", line});
+            }
         }
         return rows;
     }
 
-    /** Архив аварий в XLS: лист «Архив аварий» (таблица) и «HEX» (сырые байты построчно). */
+    /** Архив аварий в XLS - как у оригинальной программы: один лист «Customers»
+     *  (6 столбцов, пояснения отдельными строками в последнем столбце, ширины столбцов как в Лист1.xlsx). */
     static byte[] archiveXls(byte[] buf) {
         List<Xls.Sheet> sheets = new ArrayList<Xls.Sheet>();
-        Xls.Sheet arch = new Xls.Sheet("Архив аварий");
+        Xls.Sheet arch = new Xls.Sheet("Customers");
+        arch.colWidths = new int[]{9, 23, 23, 23, 23, 23};
         for (Object[] row : archiveRows(buf)) arch.addRow(new ArrayList<Object>(Arrays.asList(row)));
         sheets.add(arch);
-        Xls.Sheet hex = new Xls.Sheet("HEX");
-        Object[] head = new Object[17];
-        head[0] = "Смещение";
-        for (int k = 0; k < 16; k++) head[1 + k] = hx(k);
-        hex.add(head);
-        for (int i = 0; i + 16 <= buf.length; i += 16) {
-            Object[] row = new Object[17];
-            row[0] = String.format(Locale.US, "%04X", i);
-            for (int k = 0; k < 16; k++) row[1 + k] = hx(buf[i + k] & 0xFF);
-            hex.add(row);
-        }
-        sheets.add(hex);
         return Xls.write(sheets);
     }
 }

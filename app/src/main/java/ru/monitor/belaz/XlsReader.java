@@ -26,12 +26,12 @@ final class XlsReader {
         return parseWorkbookAll(wb);
     }
 
-    /** Строки листа (первая строка - заголовок, если есть). Предпочтение листу «Архив аварий», иначе первому. */
+    /** Строки листа (первая строка - заголовок, если есть). Предпочтение листам «Архив аварий»/«Customers», иначе первому. */
     static List<String[]> readSheet(byte[] file) throws IOException {
         Map<String, List<String[]>> all = readSheets(file);
         if (all.isEmpty()) throw new IOException("В XLS не найдены листы");
         for (Map.Entry<String, List<String[]>> e : all.entrySet()) {
-            if ("Архив аварий".equalsIgnoreCase(e.getKey())) return e.getValue();
+            if ("Архив аварий".equalsIgnoreCase(e.getKey()) || "Customers".equalsIgnoreCase(e.getKey())) return e.getValue();
         }
         return all.values().iterator().next();
     }
